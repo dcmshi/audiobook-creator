@@ -1,6 +1,6 @@
 import logging
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -40,7 +40,7 @@ def _load_job(jobs_dir: Path, job_id: str) -> Job:
 
 
 @contextmanager
-def _clean_errors() -> Iterator[None]:
+def _clean_errors() -> Generator[None, None, None]:
     """Report a failure as one line instead of a traceback panel.
 
     Stage and backend errors carry text written to be read ("TTS failed for chapter(s)
