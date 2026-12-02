@@ -26,6 +26,7 @@ dev = [
     "httpx2>=2.10.0",
     "pytest>=8.0",
     "ruff>=0.5",
+    "ty>=1.0.0",
 ]
 
 [build-system]
@@ -53,6 +54,23 @@ target-version = "py312"
 select = ["E4", "E7", "E9", "F", "B", "SIM", "I", "UP", "RUF", "BLE"]
 # The en dash is intentional: real citation ranges look like "[7–9]".
 allowed-confusables = ["–"]
+
+[tool.ty.analysis]
+# The `pdf` extra (docling, torch-sized) is optional and imported lazily where PDFs
+# are ingested; a default `uv sync` doesn't install it.
+allowed-unresolved-imports = ["docling", "docling.**"]
+
+[[tool.ty.overrides]]
+# Tests pass fake LLM clients and TTS backends (their parameter names don't match the
+# protocols') and poke at Optional values they have just set up; type-check them for
+# names, imports and call signatures only.
+include = ["tests/**"]
+
+[tool.ty.overrides.rules]
+invalid-argument-type = "ignore"
+invalid-assignment = "ignore"
+missing-union-attribute = "ignore"
+unsupported-operator = "ignore"
 
 [tool.ruff.lint.flake8-bugbear]
 # Typer's API requires these in argument defaults; they build inert metadata objects,

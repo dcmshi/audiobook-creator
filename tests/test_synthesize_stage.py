@@ -195,6 +195,7 @@ def _voice_recorder(name: str) -> list[tuple[str, str]]:
 
     class VoiceRecorder:
         sample_rate = 24000
+        name: str = ""
 
         def __init__(self):
             self.name = name

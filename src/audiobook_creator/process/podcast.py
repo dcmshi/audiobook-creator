@@ -80,6 +80,7 @@ def _validate_script(script: str) -> str:
     speakers: set[str] = set()
     for utterance in utterances:
         match = _SPEAKER_LINE.match(utterance)
+        assert match is not None  # every utterance starts with a line this pattern matched
         tag, body = match.group(0).strip(), utterance[match.end() :]
         speakers.add(match.group(1))
         # Rejection rather than sanitising, unlike verbatim and rewrite: this mode has no
