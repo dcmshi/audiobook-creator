@@ -26,7 +26,7 @@ _MIN_UTTERANCES = 4
 _SPEAKER_LINE = re.compile(r"^\[\[speaker:([12])\]\]")
 
 
-def _assemble_source(chapters: list[Chapter]) -> str:
+def assemble_source(chapters: list[Chapter]) -> str:
     """Body text for the prompt: chapter headers plus rule-normalized block text."""
     parts: list[str] = []
     for chapter in chapters:
@@ -37,14 +37,15 @@ def _assemble_source(chapters: list[Chapter]) -> str:
     return "\n\n".join(parts)
 
 
-def _cap_source(source: str) -> str:
+def cap_source(source: str, mode: str = "podcast") -> str:
     if len(source) <= _SOURCE_CAP:
         return source
     kept = source[:_SOURCE_CAP]
     logger.warning(
-        "document is %d characters; the podcast source is truncated at %d, dropping %d. "
+        "document is %d characters; the %s source is truncated at %d, dropping %d. "
         "The last text kept is %r, and everything after it is not covered by the script.",
         len(source),
+        mode,
         _SOURCE_CAP,
         len(source) - _SOURCE_CAP,
         kept[-60:],
@@ -101,7 +102,7 @@ def render_podcast(
 ) -> str:
     # Cap the assembled prompt, not just the body: the cap exists to bound what is sent, and
     # the title header would otherwise push the request past it.
-    user = _cap_source(f"Document title: {doc_title}\n\n{_assemble_source(chapters)}")
+    user = cap_source(f"Document title: {doc_title}\n\n{assemble_source(chapters)}")
     # No try/except around the call itself: an LLMError from the provider must reach the stage.
     script = cached_complete(
         client, cache_dir, user, system=PODCAST_SYSTEM, max_tokens=_SCRIPT_MAX_TOKENS

@@ -9,7 +9,7 @@ from pathlib import Path
 from audiobook_creator.models import JobConfig, Mode
 
 _FORMATS = ("mp3", "m4b")
-_PROVIDERS = ("anthropic", "kimi", "ollama")
+_PROVIDERS = ("anthropic", "kimi", "ollama", "openrouter")
 
 
 class PreflightError(ValueError):
@@ -43,7 +43,7 @@ def preflight(config: JobConfig, *, check_source: bool = True) -> list[str]:
 
     if config.llm_provider is not None and config.llm_provider not in _PROVIDERS:
         raise PreflightError(
-            f"unknown LLM provider {config.llm_provider!r} (use anthropic, kimi, or ollama)"
+            f"unknown LLM provider {config.llm_provider!r} (use anthropic, kimi, ollama, or openrouter)"
         )
     if config.llm_provider and not config.use_llm:
         raise PreflightError("--llm and --no-llm cannot be used together")
@@ -65,16 +65,17 @@ def preflight(config: JobConfig, *, check_source: bool = True) -> list[str]:
         if client is None:
             raise PreflightError(
                 f"mode {config.mode.value!r} needs an LLM: start Ollama, pass "
-                "--llm anthropic / --llm kimi (paid APIs, billed per token), "
-                "or use --mode verbatim"
+                "--llm openrouter / --llm anthropic / --llm kimi (paid APIs, billed per "
+                "token), or use --mode verbatim"
             )
-        if config.mode is Mode.PODCAST and getattr(client, "name", "") == "ollama":
-            # Not a refusal: it works, it is just a poor fit. Podcast sends the whole book in
-            # one prompt and asks for one long script, which is where local models struggle.
+        whole_document = config.mode in (Mode.PODCAST, Mode.SUMMARY)
+        if whole_document and getattr(client, "name", "") == "ollama":
+            # Not a refusal: it works, it is just a poor fit. These modes send the whole book
+            # in one prompt and ask for one long script, which is where local models struggle.
             warnings.append(
-                "podcast mode on a local model covers only as much of the document as fits "
-                "its context window, and a full script can take about an hour on CPU. "
-                "Consider --llm anthropic or --llm kimi."
+                f"{config.mode.value} mode on a local model covers only as much of the "
+                "document as fits its context window, and a full script can take about an "
+                "hour on CPU. Consider --llm openrouter, --llm anthropic or --llm kimi."
             )
 
     try:

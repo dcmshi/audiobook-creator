@@ -280,9 +280,11 @@ def test_doctor_reports_llm_providers(monkeypatch):
     result = runner.invoke(app, ["doctor"])
     assert "anthropic:" in result.output
     assert "kimi:" in result.output
+    assert "openrouter:" in result.output
     assert "ollama:" in result.output
 
 
+@requires_ffmpeg
 def test_resume_resolves_llm_with_the_persisted_provider(monkeypatch, make_epub, tmp_path: Path):
     """A job created with --llm kimi must keep asking for kimi when resumed."""
     from audiobook_creator.process import llm as llm_pkg

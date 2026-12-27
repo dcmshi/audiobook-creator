@@ -55,10 +55,12 @@ def _register_builtin() -> None:
     from audiobook_creator.process.llm.anthropic_client import AnthropicClient
     from audiobook_creator.process.llm.kimi_client import KimiClient
     from audiobook_creator.process.llm.ollama_client import OllamaClient, is_local_endpoint
+    from audiobook_creator.process.llm.openrouter_client import OpenRouterClient
 
     register_llm("anthropic", AnthropicClient, is_local=False)
     register_llm("kimi", KimiClient, is_local=False)
     register_llm("ollama", OllamaClient, is_local=is_local_endpoint)
+    register_llm("openrouter", OpenRouterClient, is_local=False)
 
 
 # Unguarded on purpose: an ImportError here means a client module is broken, and a silently

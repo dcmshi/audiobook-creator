@@ -8,6 +8,7 @@ from audiobook_creator.process.llm.base import LLMClient
 from audiobook_creator.process.llm_verbatim import make_llm_normalizer
 from audiobook_creator.process.podcast import render_podcast
 from audiobook_creator.process.rewrite import render_rewrite
+from audiobook_creator.process.summary import render_summary
 from audiobook_creator.process.verbatim import has_speakable_blocks, render_chapter_text
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ def _require_client(job: Job, mode_name: str) -> LLMClient:
     )
     if client is None:
         raise RuntimeError(
-            f"{mode_name} mode needs an LLM (start Ollama, or pass --llm anthropic / --llm kimi)"
+            f"{mode_name} mode needs an LLM (start Ollama, or pass --llm openrouter / --llm anthropic / --llm kimi)"
         )
     _record_backend(job, client)
     return client
@@ -65,8 +66,17 @@ def _body_chapters(job: Job) -> list[Chapter]:
     return chapters
 
 
-def _run_podcast(job: Job) -> None:
-    client = _require_client(job, "podcast")
+# The whole-document modes: one LLM call over every body chapter, one script out.
+_DIGESTS: dict[Mode, tuple[Callable[..., str], str]] = {
+    Mode.PODCAST: (render_podcast, "Audio Digest"),
+    Mode.SUMMARY: (render_summary, "Summary"),
+}
+
+
+def _run_digest(job: Job) -> None:
+    mode = job.state.config.mode
+    render, label = _DIGESTS[mode]
+    client = _require_client(job, mode.value)
     title = "Untitled"
     if job.document_path.is_file():
         title = Document.model_validate_json(
@@ -74,9 +84,9 @@ def _run_podcast(job: Job) -> None:
         ).meta.title
     chapters = _body_chapters(job)
     if not chapters:
-        raise ValueError("no body chapters to build a podcast from")
+        raise ValueError(f"no body chapters to build a {mode.value} from")
     # An invalid script raises here, before anything on disk is touched.
-    script = render_podcast(title, chapters, client, job.dir / "llm-cache")
+    script = render(title, chapters, client, job.dir / "llm-cache")
     job.processed_dir.mkdir(parents=True, exist_ok=True)
     (job.processed_dir / "000.txt").write_text(script, encoding="utf-8")
     # Everything below replaces, rather than adds to, what an earlier mode left behind — and it
@@ -86,15 +96,15 @@ def _run_podcast(job: Job) -> None:
     for path in job.processed_dir.glob("*.txt"):
         if path.name != "000.txt":
             path.unlink()
-    digest = Chapter(index=0, title=f"{title} — Audio Digest", blocks=[])
+    digest = Chapter(index=0, title=f"{title} — {label}", blocks=[])
     for path in job.chapters_dir.glob("*.json"):
         path.unlink()
     (job.chapters_dir / "000.json").write_text(digest.model_dump_json(), encoding="utf-8")
 
 
 def run_stage(job: Job) -> None:
-    if job.state.config.mode is Mode.PODCAST:
-        _run_podcast(job)
+    if job.state.config.mode in _DIGESTS:
+        _run_digest(job)
         return
     render = _make_renderer(job)
     # Rewrite verbalizes tables and figures, so they count towards "this book has narration".

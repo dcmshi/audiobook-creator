@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers import requires_ffmpeg
 
 from audiobook_creator.core.job import Job
 from audiobook_creator.models import JobConfig
@@ -119,6 +120,7 @@ def _upload(c, epub_bytes: bytes, **form):
     return c.post("/api/jobs", files=files, data=data)
 
 
+@requires_ffmpeg
 def test_upload_creates_and_runs_job(client, make_epub_bytes):
     c, jobs_dir = client
     resp = _upload(c, make_epub_bytes())
@@ -157,6 +159,7 @@ def test_unknown_llm_provider_rejected(client, make_epub_bytes):
     assert list(jobs_dir.glob("*/job.json")) == []
 
 
+@requires_ffmpeg
 def test_llm_provider_is_persisted(client, make_epub_bytes, monkeypatch):
     """Plan 2 gave jobs a provider; the upload form must not silently drop it."""
     from audiobook_creator.process import llm as llm_pkg
@@ -172,6 +175,7 @@ def test_llm_provider_is_persisted(client, make_epub_bytes, monkeypatch):
     assert job.state.config.llm_provider == "kimi"
 
 
+@requires_ffmpeg
 def test_upload_source_is_recorded_as_the_job_source(client, make_epub_bytes):
     c, jobs_dir = client
     job_id = _upload(c, make_epub_bytes()).json()["id"]
@@ -180,6 +184,7 @@ def test_upload_source_is_recorded_as_the_job_source(client, make_epub_bytes):
     assert Path(job.state.config.source).is_file()
 
 
+@requires_ffmpeg
 def test_hostile_upload_filename_is_contained(client, make_epub_bytes):
     """The filename is attacker-controlled; it must not escape the job's source directory."""
     c, jobs_dir = client
@@ -193,6 +198,7 @@ def test_hostile_upload_filename_is_contained(client, make_epub_bytes):
     assert not (jobs_dir.parent / "evil.epub").exists()
 
 
+@requires_ffmpeg
 def test_dot_only_upload_filename_does_not_target_the_directory(client, make_epub_bytes):
     """safe_filename keeps dots, so ".." would resolve onto the source directory itself."""
     c, jobs_dir = client

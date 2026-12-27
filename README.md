@@ -1,7 +1,8 @@
 # audiobook-creator
 
-Turn EPUBs and PDFs into audiobooks — per-chapter MP3s or an M4B with chapter
-markers — using local-first TTS. Runs entirely on your machine.
+Turn EPUBs, PDFs, Word documents, and plain text into audiobooks — per-chapter
+MP3s or an M4B with chapter markers — using local-first TTS. Runs entirely on
+your machine unless you opt in to a hosted LLM.
 
 ## Prerequisites
 
@@ -23,7 +24,7 @@ markers — using local-first TTS. Runs entirely on your machine.
 
 ## Setup
 
-    uv sync                 # base install (EPUB support)
+    uv sync                 # base install (EPUB, .txt, .md)
     uv sync --extra pdf     # + PDF/DOCX/HTML via Docling (pulls the PyTorch stack)
     uv run abc doctor       # verify ffmpeg, docling, and model files
 
@@ -32,6 +33,8 @@ markers — using local-first TTS. Runs entirely on your machine.
     uv run abc convert book.epub                          # -> M4B with chapters
     uv run abc convert paper.pdf --format mp3             # per-chapter MP3s
     uv run abc convert book.epub --format m4b --format mp3
+    uv run abc convert notes.txt                          # .txt / .md, no extra needed
+    uv run abc convert report.docx                        # Word, via the pdf extra
     uv run abc convert report.pdf --local-only            # hard-block network backends
     uv run abc convert book.epub --voice am_adam          # pick a Kokoro voice
 
@@ -44,16 +47,18 @@ Outputs land in `jobs/<job-id>/output/`.
 
 ## LLM-powered modes
 
-Three text modes. `verbatim` needs no LLM; the other two do.
+Four text modes. `verbatim` needs no LLM; the others do.
 
 | Mode | What it produces | LLM |
 |---|---|---|
 | `verbatim` (default) | The book read as written, with abbreviations, numbers and citation markers cleaned up | Optional — improves the cleanup, falls back to rules |
 | `rewrite` | The same content re-expressed for listening: tables summarised aloud, figures described, citations spoken naturally | Required |
 | `podcast` | A two-host conversation covering the whole document, rendered in two voices | Required |
+| `summary` | A single-narrator spoken summary of the whole document, about ten minutes | Required |
 
     uv run abc convert book.epub --mode rewrite
     uv run abc convert paper.pdf --mode podcast --llm anthropic
+    uv run --env-file .env abc convert report.docx --mode summary --llm openrouter
     uv run abc convert book.epub --no-llm                  # rule-based text only
 
 ### Providers
@@ -61,6 +66,7 @@ Three text modes. `verbatim` needs no LLM; the other two do.
 | Provider | Cost | How it is chosen |
 |---|---|---|
 | `ollama` | Free, runs on your machine | **Default.** Used automatically when Ollama is running |
+| `openrouter` | Paid API, one key for many models | Only with `--llm openrouter` or `ABC_LLM=openrouter` |
 | `anthropic` | Paid API | Only with `--llm anthropic` or `ABC_LLM=anthropic` |
 | `kimi` | Paid API | Only with `--llm kimi` or `ABC_LLM=kimi` |
 
@@ -73,16 +79,26 @@ refuse to start rather than spending money you did not authorise.
 > separately, per token, against an API key you create yourself. This is exactly
 > why paid providers are opt-in per job.
 
-Rough cost for a full book, as of 2026-08: **`claude-opus-5` ≈ $5–15**; **`kimi-k2.6` ≈ 5x
-cheaper**; **`claude-haiku-4-5`** is Anthropic's cheap tier
-(`ABC_LLM_MODEL=claude-haiku-4-5`). `ollama` is free but slow on a CPU — fine
-for `verbatim` and `rewrite`, which are chunked, and painful for `podcast`,
-which asks for one long script in a single call.
+`openrouter` is the cheap route: its default model, `deepseek/deepseek-v4.1-flash`,
+was listed at $0.05 per million input tokens and $0.24 per million output on
+2026-12-27, which puts a whole-book `summary` or `podcast` at about a cent and a
+chunked `rewrite` at a few cents. Any model on OpenRouter works through
+`ABC_OPENROUTER_MODEL`; check its current price there first. Direct `anthropic`
+and `kimi` cost more — dollars per book on the frontier models. `ollama` is free
+but slow on a CPU — fine for `verbatim` and `rewrite`, which are chunked, and
+painful for `podcast` and `summary`, which send the whole document in one call.
+
+Keys can live in a `.env` file (git-ignored; see `.env.example`), loaded with
+`uv run --env-file .env abc ...`.
 
 ### Environment variables
 
 | Variable | Purpose |
 |---|---|
+| `OPENROUTER_API_KEY` | OpenRouter credentials |
+| `ABC_OPENROUTER_MODEL` | OpenRouter model (default `deepseek/deepseek-v4.1-flash`) |
+| `ABC_OPENROUTER_REASONING` | Reasoning effort sent to OpenRouter (default `low`; `off` sends none) |
+| `ABC_OPENROUTER_URL` | OpenRouter endpoint (default `https://openrouter.ai/api/v1`) |
 | `ANTHROPIC_API_KEY` | Anthropic credentials |
 | `ABC_LLM_MODEL` | Anthropic model (default `claude-opus-5`) |
 | `MOONSHOT_API_KEY` | Kimi credentials |
@@ -91,20 +107,20 @@ which asks for one long script in a single call.
 | `ABC_OLLAMA_MODEL` | Ollama model (default `qwen3:14b`) |
 | `ABC_OLLAMA_URL` | Ollama endpoint (default `http://localhost:11434`) |
 | `ABC_OLLAMA_NUM_CTX` | Ollama context window (default `8192`) |
-| `ABC_LLM` | Force a provider without the flag: `anthropic`, `kimi`, `ollama`, or `none` |
+| `ABC_LLM` | Force a provider without the flag: `openrouter`, `anthropic`, `kimi`, `ollama`, or `none` |
 
-`uv run abc doctor` reports which of the three are usable.
+`uv run abc doctor` reports which of the four are usable.
 
 ### Privacy
 
 `--local-only` hard-blocks every network backend for that job, so work
-documents stay on the machine. Under `--local-only` the Anthropic and Kimi
-providers are refused outright, and Ollama is accepted only when its URL points
+documents stay on the machine. Under `--local-only` the OpenRouter, Anthropic
+and Kimi providers are refused outright, and Ollama is accepted only when its URL points
 at this machine — a LAN or hosted Ollama is still off-box and is rejected
 before a single request is sent.
 
 `--no-llm` skips the LLM entirely and uses the rule-based text path. It applies
-to `verbatim` only; the other two modes have nothing to fall back to and will
+to `verbatim` only; the other modes have nothing to fall back to and will
 tell you so.
 
 ## The job directory
@@ -142,6 +158,7 @@ chapter was misclassified, edit its `"matter"` field in
 
 v0.2 (Plans 1-2 of 3): verbatim narration with rule-based cleanup, Kokoro
 local TTS, EPUB + PDF ingest, MP3/M4B packaging, plus the LLM layer —
-spoken-friendly `rewrite`, two-voice `podcast`, figure and table verbalization,
-and figure descriptions via vision. Coming next: a web UI. Design docs live in
+spoken-friendly `rewrite`, two-voice `podcast`, single-narrator `summary`,
+figure and table verbalization, and figure descriptions via vision — plus an
+OpenRouter provider and native `.txt` / `.md` ingest. Coming next: a web UI. Design docs live in
 `docs/superpowers/specs/`.

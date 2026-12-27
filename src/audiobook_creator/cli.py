@@ -75,7 +75,7 @@ def _preflight_or_exit(config: JobConfig) -> None:
 
 @app.command()
 def convert(
-    source: str = typer.Argument(..., help="Path to EPUB/PDF/DOCX or URL"),
+    source: str = typer.Argument(..., help="Path to EPUB/PDF/DOCX/TXT/MD or URL"),
     mode: Mode = typer.Option(Mode.VERBATIM, "--mode"),
     tts_backend: str = typer.Option("kokoro", "--tts-backend"),
     voice: str = typer.Option("af_heart", "--voice"),
@@ -84,7 +84,7 @@ def convert(
         False, "--local-only", help="Hard-block all network backends for this job"
     ),
     llm: str = typer.Option(
-        None, "--llm", help="anthropic | kimi | ollama (paid APIs are billed per token)"
+        None, "--llm", help="openrouter | anthropic | kimi | ollama (paid APIs are billed per token)"
     ),
     no_llm: bool = typer.Option(
         False, "--no-llm", help="Rule-based text only; verbatim mode only"
@@ -184,9 +184,12 @@ def doctor() -> None:
     try:
         import docling  # noqa: F401
 
-        typer.echo("docling (PDF support): OK")
+        typer.echo("docling (PDF/DOCX support): OK")
     except ImportError:
-        typer.echo("docling (PDF support): not installed - EPUB only. Install: uv sync --extra pdf")
+        typer.echo(
+            "docling (PDF/DOCX support): not installed - EPUB and plain text only. "
+            "Install: uv sync --extra pdf"
+        )
 
     from audiobook_creator.synthesize.kokoro import model_files_status
 
@@ -203,6 +206,8 @@ def doctor() -> None:
     typer.echo(f"anthropic: {'OK (key found)' if anthropic_key else 'not configured'}")
     kimi_key = os.environ.get("MOONSHOT_API_KEY")
     typer.echo(f"kimi: {'OK (key found)' if kimi_key else 'not configured'}")
+    openrouter_key = os.environ.get("OPENROUTER_API_KEY")
+    typer.echo(f"openrouter: {'OK (key found)' if openrouter_key else 'not configured'}")
     try:
         OllamaClient()
         typer.echo(f"ollama: OK ({base_url()})")

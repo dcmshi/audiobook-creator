@@ -47,6 +47,7 @@ class Mode(StrEnum):
     VERBATIM = "verbatim"
     REWRITE = "rewrite"
     PODCAST = "podcast"
+    SUMMARY = "summary"
 
 
 class JobConfig(BaseModel):
@@ -58,7 +59,7 @@ class JobConfig(BaseModel):
     podcast_voices: list[str] = ["af_heart", "am_adam"]
     local_only: bool = False
     use_llm: bool = True
-    # None = local-first default; "anthropic"/"kimi"/"ollama" force one
+    # None = local-first default; "anthropic"/"kimi"/"ollama"/"openrouter" force one
     llm_provider: str | None = None
     formats: list[str] = ["m4b"]  # any of: "mp3", "m4b"
 
