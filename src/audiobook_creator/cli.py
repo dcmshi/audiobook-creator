@@ -173,6 +173,22 @@ def preview(
 
 
 @app.command()
+def serve(
+    port: int = typer.Option(8765, "--port"),
+    jobs_dir: Path = typer.Option(Path("jobs"), "--jobs-dir"),
+) -> None:
+    """Start the local web UI (localhost only)."""
+    # Imported here so the other commands do not pay for FastAPI and uvicorn at startup.
+    import uvicorn
+
+    from audiobook_creator.web.app import create_app
+
+    typer.echo(f"  -> http://127.0.0.1:{port}")
+    # 127.0.0.1, never 0.0.0.0: the UI has no auth, so it must not be reachable off-box.
+    uvicorn.run(create_app(jobs_dir), host="127.0.0.1", port=port, log_level="warning")
+
+
+@app.command()
 def doctor() -> None:
     problems = 0
 

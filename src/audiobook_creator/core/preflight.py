@@ -25,8 +25,8 @@ def preflight(config: JobConfig, *, check_source: bool = True) -> list[str]:
     # Imported here rather than at module scope: loading the TTS backend registry and the
     # LLM package costs real time, and `abc jobs` should not pay it.
     from audiobook_creator.process import llm as llm_pkg
+    from audiobook_creator.synthesize import voices as tts_voices
     from audiobook_creator.synthesize.base import check_backend
-    from audiobook_creator.synthesize.kokoro import model_files_status
 
     warnings: list[str] = []
 
@@ -82,9 +82,14 @@ def preflight(config: JobConfig, *, check_source: bool = True) -> list[str]:
         check_backend(config.tts_backend, local_only=config.local_only)
     except Exception as exc:  # noqa: BLE001 - unknown name or privacy block, both user-facing
         raise PreflightError(str(exc)) from None
-    if config.tts_backend == "kokoro":
-        status = model_files_status()
-        if status != "OK":
-            raise PreflightError(status)
+    status = tts_voices.backend_status(config.tts_backend)
+    if status != "OK":
+        raise PreflightError(status)
+    # Otherwise a typo in a voice name surfaces minutes later, in the synthesize stage.
+    wanted = config.podcast_voices if config.mode is Mode.PODCAST else [config.voice]
+    for voice in wanted:
+        problem = tts_voices.check_voice(config.tts_backend, voice)
+        if problem:
+            raise PreflightError(problem)
 
     return warnings

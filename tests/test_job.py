@@ -56,3 +56,41 @@ def test_list_ids(tmp_path: Path):
     a = Job.create(tmp_path, JobConfig(source="a.epub"))
     b = Job.create(tmp_path, JobConfig(source="b.epub"))
     assert set(Job.list_ids(tmp_path)) == {a.state.id, b.state.id}
+
+
+def test_save_survives_a_reader_holding_job_json(tmp_path: Path, monkeypatch):
+    """Windows refuses os.replace while another handle has the target open; the web UI's
+    progress poll does exactly that, and one collision must not kill the pipeline."""
+    from audiobook_creator.core import job as job_module
+
+    job = Job.create(tmp_path, JobConfig(source="x.epub"))
+    real_replace = job_module.os.replace
+    calls = []
+
+    def flaky_replace(src, dst):
+        calls.append(src)
+        if len(calls) < 3:
+            raise PermissionError(5, "Access is denied")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(job_module.os, "replace", flaky_replace)
+    monkeypatch.setattr(job_module, "_SHARING_DELAY", 0)
+    job.state.stages["ingest"] = StageStatus.DONE
+    job.save()
+    assert len(calls) == 3
+    assert Job.load(tmp_path, job.state.id).state.stages["ingest"] is StageStatus.DONE
+
+
+def test_save_still_fails_when_the_file_stays_locked(tmp_path: Path, monkeypatch):
+    from audiobook_creator.core import job as job_module
+
+    job = Job.create(tmp_path, JobConfig(source="x.epub"))
+
+    def always_locked(src, dst):
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(job_module.os, "replace", always_locked)
+    monkeypatch.setattr(job_module, "_SHARING_DELAY", 0)
+    with pytest.raises(PermissionError):
+        job.save()
+    assert not (job.dir / "job.json.tmp").exists()  # no half-written file left behind

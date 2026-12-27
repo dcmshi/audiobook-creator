@@ -1,1 +1,5 @@
-from audiobook_creator.synthesize import kokoro, stub  # noqa: F401  (register backends)
+from audiobook_creator.synthesize import (  # noqa: F401  (register backends)
+    kokoro,
+    openrouter_tts,
+    stub,
+)

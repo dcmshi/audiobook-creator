@@ -25,7 +25,8 @@ class _FakeKokoro:
     def __init__(self, sample_rate: int = 24000):
         self._sample_rate = sample_rate
 
-    def create(self, text, voice, speed):
+    def create(self, text, voice, speed, lang="en-us"):
+        self.lang = lang
         return np.array([0.0, 1.5, -1.5], dtype=np.float32), self._sample_rate
 
 
@@ -53,3 +54,12 @@ def test_real_synthesis_produces_audio():
     backend = KokoroBackend()
     pcm = backend.synthesize("Hello world.", "af_heart")
     assert len(pcm) > 24000  # > 0.5s of 16-bit audio
+
+
+def test_british_voices_are_phonemized_as_british():
+    fake = _FakeKokoro()
+    backend = _backend_with(fake)
+    backend.synthesize("hello", "bf_emma")
+    assert fake.lang == "en-gb"
+    backend.synthesize("hello", "af_heart")
+    assert fake.lang == "en-us"

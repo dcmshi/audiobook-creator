@@ -42,8 +42,49 @@ your machine unless you opt in to a hosted LLM.
     uv run abc resume <job-id>                            # continue a failed/interrupted job
     uv run abc preview <job-id>                           # ~30s audition -> output/preview.wav
     uv run abc doctor                                     # environment checkup
+    uv run abc serve                                      # web UI at http://127.0.0.1:8765
 
 Outputs land in `jobs/<job-id>/output/`.
+
+## Web UI
+
+`uv run abc serve` starts a local page over the same engine and the same `jobs/`
+directory as the CLI, so a job started in one shows up in the other. Drop a
+file on the page, pick the mode, voice, output formats and privacy options, and
+watch each stage's progress live. When it finishes, play or download the result
+in the browser, or open a chapter's processed text, fix what the narration got
+wrong, and re-synthesize — only the chapters you changed are rebuilt.
+
+The voice picker lists every voice in the installed Kokoro voices file (54 in
+v1.0, grouped by language and gender) with a preview that plays a short sample;
+podcast mode gets one picker per host. British voices are phonemized as British
+English. The other languages' voices will read English text with an accent —
+the pipeline itself is English-only.
+
+### Hosted voices (optional, paid)
+
+`--tts-backend openrouter` (or "OpenRouter voices" in the web UI) uses the same
+`OPENROUTER_API_KEY` as the LLM provider to reach more natural hosted voices:
+English voices from Microsoft, ElevenLabs and Google, plus native Chinese,
+Korean and Japanese speakers who read English with that accent. A voice is
+named `<model>::<voice>`:
+
+    uv run --env-file .env abc convert book.epub --tts-backend openrouter \
+        --voice "microsoft/mai-voice-2.1-flash::zh-CN-Mei:MAI-Voice-2.1-Flash"
+
+This sends the book's text to OpenRouter and is billed per character — on
+2026-12-27, $15 per million characters for the Microsoft and Inworld voices and
+$40 for ElevenLabs, so a 500,000-character book is roughly $7.50 to $20. It is
+refused under `--local-only`, and never used unless a job names it. Finished
+chunks are cached, so resuming a job does not pay for them twice.
+`ABC_OPENROUTER_TTS_MODELS` (comma-separated) replaces the model list.
+
+    uv run abc serve --port 9000 --jobs-dir D:/audiobooks/jobs
+    uv run --env-file .env abc serve                      # with API keys for paid LLM modes
+
+The server binds `127.0.0.1` only and has no login: it is a single-user tool for
+this machine, not something to expose on a network. Conversions run one at a
+time; a second upload queues behind the first.
 
 ## LLM-powered modes
 
@@ -156,9 +197,10 @@ chapter was misclassified, edit its `"matter"` field in
 
 ## Project status
 
-v0.2 (Plans 1-2 of 3): verbatim narration with rule-based cleanup, Kokoro
+v0.3 (Plans 1-3 of 3): verbatim narration with rule-based cleanup, Kokoro
 local TTS, EPUB + PDF ingest, MP3/M4B packaging, plus the LLM layer —
 spoken-friendly `rewrite`, two-voice `podcast`, single-narrator `summary`,
 figure and table verbalization, and figure descriptions via vision — plus an
-OpenRouter provider and native `.txt` / `.md` ingest. Coming next: a web UI. Design docs live in
-`docs/superpowers/specs/`.
+OpenRouter provider and native `.txt` / `.md` ingest, and a localhost web UI
+(`abc serve`) for upload, live progress, text editing and playback. Design docs
+live in `docs/superpowers/specs/`.

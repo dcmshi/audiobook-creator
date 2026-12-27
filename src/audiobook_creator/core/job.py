@@ -1,8 +1,25 @@
 import os
+import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from audiobook_creator.models import STAGES, JobConfig, JobState, StageStatus
+
+# Windows refuses to replace or open a file another handle is using. The web UI reads
+# job.json every second while the pipeline rewrites it, so the two collide for a few
+# milliseconds at a time; without a retry that collision kills the pipeline thread.
+_SHARING_RETRIES = 20
+_SHARING_DELAY = 0.05
+
+
+def _retry_sharing[T](action: Callable[[], T]) -> T:
+    for _ in range(_SHARING_RETRIES - 1):
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(_SHARING_DELAY)
+    return action()
 
 
 class Job:
@@ -55,7 +72,8 @@ class Job:
 
     @classmethod
     def load(cls, jobs_dir: Path, job_id: str) -> "Job":
-        raw = (jobs_dir / job_id / "job.json").read_text(encoding="utf-8")
+        path = jobs_dir / job_id / "job.json"
+        raw = _retry_sharing(lambda: path.read_text(encoding="utf-8"))
         return cls(jobs_dir, JobState.model_validate_json(raw))
 
     @classmethod
@@ -71,7 +89,7 @@ class Job:
         tmp = path.with_suffix(".json.tmp")
         try:
             tmp.write_text(self.state.model_dump_json(indent=2), encoding="utf-8")
-            os.replace(tmp, path)
+            _retry_sharing(lambda: os.replace(tmp, path))
         except OSError:
             tmp.unlink(missing_ok=True)
             raise

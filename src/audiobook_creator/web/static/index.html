@@ -1,0 +1,1401 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>audiobook-creator</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c1915'/%3E%3Cpath d='M5 8.5c3.6-1.3 7-1 10.500 1.200v14.500c-3.500-2.200-6.900-2.500-10.500-1.200z' fill='%23efe6d2'/%3E%3Cpath d='M19.500 13v7M23.500 9.500v14M27.500 14v5' fill='none' stroke='%23efe6d2' stroke-width='2.600' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #14120e; --surface: #1c1915; --raised: #24201a; --well: #100e0b;
+    --line: #322d25; --line-strong: #4b4438;
+    --text: #ece5d8; --muted: #aaa191; --faint: #857c6c;
+    --paper: #efe6d2; --paper-hi: #fbf5e6; --ink: #1a1611;
+    --focus: #9cc2ff;
+    --pending: #a39a89; --pending-bg: #2a2620;
+    --running: #f2b93b; --running-bg: #382c0b;
+    --done: #74d391; --done-bg: #14301f;
+    --failed: #ff9086; --failed-bg: #3d1714;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+    --r: 10px; --r-sm: 7px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { scroll-padding-top: 1rem; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 .95rem/1.5 var(--sans);
+    background-image: radial-gradient(900px 420px at 12% -8%, rgba(239, 230, 210, .055), transparent 70%); background-repeat: no-repeat; }
+  h1, h2, h3, p { margin: 0; }
+  code, .mono { font-family: var(--mono); font-size: .86em; }
+  a { color: var(--paper); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .skip { position: absolute; left: 1rem; top: -4rem; background: var(--paper); color: var(--ink); padding: .5rem .8rem; border-radius: var(--r-sm); z-index: 50; }
+  .skip:focus { top: .6rem; }
+  .hint { color: var(--muted); font-size: .85rem; }
+  .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  .between { justify-content: space-between; }
+  .ico { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ico-play, .ico-stop { fill: currentColor; stroke: none; }
+  .spin { width: .95em; height: .95em; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- page frame ---------- */
+  .top { max-width: 1240px; margin: 0 auto; padding: 1.4rem 1.5rem .4rem; display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; }
+  .mark { width: 38px; height: 38px; flex: none; color: var(--paper); }
+  .brand { flex: 1; min-width: 12rem; }
+  h1 { font: 600 1.45rem/1.15 var(--serif); letter-spacing: .005em; }
+  .tagline { color: var(--muted); font-size: .88rem; margin-top: .15rem; }
+  .where { font-size: .78rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: .2rem .7rem; white-space: nowrap; }
+  .jump { display: none; font-size: .85rem; }
+  .shell { max-width: 1240px; margin: 0 auto; padding: 1rem 1.5rem 5rem; display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+  main { min-width: 0; }
+  .side { min-width: 0; }
+  @media (min-width: 960px) {
+    .shell { grid-template-columns: 330px minmax(0, 1fr); gap: 2rem; align-items: start; }
+    .side { grid-column: 1; grid-row: 1; position: sticky; top: 1rem; max-height: calc(100vh - 2rem); display: flex; flex-direction: column; }
+    main { grid-column: 2; grid-row: 1; max-width: 800px; }
+    .jobs { overflow-y: auto; margin-right: -.5rem; padding-right: .5rem; }
+    #back { display: none; }
+  }
+  @media (max-width: 959px) {
+    .jump { display: inline; }
+    .new[aria-current=page] { display: none; }   /* already on that screen, and it sits right above */
+    .where { display: none; }
+    .top { padding: 1rem 1rem .2rem; }
+    .shell { padding: .8rem 1rem 5rem; }
+  }
+
+  /* ---------- controls ---------- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; font: 500 .92rem/1.2 var(--sans); color: var(--text); text-decoration: none;
+    background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: .55rem .95rem; cursor: pointer; min-height: 2.35rem; }
+  .btn:hover:not(:disabled) { background: #2e2921; border-color: #5d5546; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: var(--paper); border-color: var(--paper); color: var(--ink); font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: var(--paper-hi); border-color: var(--paper-hi); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); padding-left: .5rem; padding-right: .6rem; }
+  .btn.ghost:hover:not(:disabled) { background: var(--raised); color: var(--text); border-color: transparent; }
+  .btn.big { font-size: 1rem; padding: .7rem 1.5rem; min-height: 2.8rem; }
+  .btn.small { font-size: .84rem; padding: .35rem .65rem; min-height: 2rem; }
+  select, input[type=text], input[type=search] { width: 100%; background: var(--well); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: .55rem .75rem; font: inherit; min-height: 2.5rem; }
+  /* The native arrow sits flush against the border; draw our own with room around it. */
+  select { appearance: none; -webkit-appearance: none; padding-right: 2.6rem; text-overflow: ellipsis; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23aaa191' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 1rem center; }
+  select:disabled { opacity: .5; cursor: not-allowed; }
+  input::placeholder, textarea::placeholder { color: var(--faint); }
+  .flabel { display: block; font-size: .84rem; font-weight: 600; color: var(--muted); margin-bottom: .35rem; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { padding: 0; }
+  .check { display: flex; align-items: flex-start; gap: .6rem; padding: .35rem 0; cursor: pointer; }
+  .check input { width: 1.05rem; height: 1.05rem; margin: .2rem 0 0; flex: none; accent-color: var(--paper); }
+  .check small { display: block; color: var(--muted); font-size: .82rem; }
+  .check:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+  .tag { display: inline-block; font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: .12rem .45rem; border-radius: 4px; background: var(--pending-bg); color: var(--pending); white-space: nowrap; }
+  .tag.paid { background: var(--running-bg); color: var(--running); }
+  .tag.local { background: var(--done-bg); color: var(--done); }
+  .tag.block { background: var(--failed-bg); color: var(--failed); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 1.25rem; }
+  .error { background: var(--failed-bg); border: 1px solid #6b2a25; color: #ffd9d5; padding: .7rem .9rem; border-radius: var(--r-sm); white-space: pre-wrap; word-break: break-word; }
+  .error strong { display: block; color: var(--failed); font-size: .8rem; letter-spacing: .04em; text-transform: uppercase; margin-bottom: .15rem; }
+  .warn { background: var(--running-bg); border: 1px solid #5c4a16; color: #f6e2ab; padding: .7rem .9rem .7rem 2rem; border-radius: var(--r-sm); margin: 0; }
+
+  /* ---------- composer ---------- */
+  .pane-title { font: 600 1.7rem/1.2 var(--serif); }
+  .pane-sub { color: var(--muted); margin-top: .3rem; }
+  .steps { display: grid; gap: 1rem; margin-top: 1.3rem; }
+  .sec-head { display: flex; align-items: baseline; gap: .7rem; margin-bottom: .9rem; width: 100%; }
+  .num { font: italic 600 1.05rem/1 var(--serif); color: var(--faint); min-width: 1ch; }
+  .sec-head h3, .sec-title { font: 600 1.08rem/1.3 var(--serif); }
+  .sec-head .hint { margin-left: auto; text-align: right; }
+  .drop { position: relative; display: flex; align-items: center; gap: 1rem; border: 1.5px dashed var(--line-strong); border-radius: var(--r); padding: 1.15rem 1.2rem; cursor: pointer; background: var(--well); transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--paper); background: #1a1712; }
+  .drop:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .drop.has { border-style: solid; }
+  .drop svg { width: 34px; height: 34px; color: var(--muted); flex: none; }
+  .drop-main { display: block; font-weight: 600; word-break: break-word; }
+  .drop-sub { display: block; color: var(--muted); font-size: .84rem; }
+  .opts { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  #modes { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .opt { position: relative; display: block; cursor: pointer; }
+  .opt-body { display: flex; flex-direction: column; gap: .3rem; height: 100%; padding: .8rem 2.3rem .85rem .9rem; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--well); transition: border-color .12s, background .12s; }
+  .opt-body::after { content: ""; position: absolute; top: .85rem; right: .85rem; width: 1rem; height: 1rem; border-radius: 50%; border: 1.5px solid var(--line-strong); }
+  .opt:hover .opt-body { border-color: #6a6151; }
+  .opt input:checked + .opt-body { border-color: var(--paper); background: #221e17; box-shadow: inset 0 0 0 1px var(--paper); }
+  .opt input:checked + .opt-body::after { border-color: var(--paper); background: radial-gradient(circle, var(--paper) 0 42%, transparent 46%); }
+  .opt input:focus-visible + .opt-body { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .opt input:disabled + .opt-body { opacity: .5; cursor: not-allowed; }
+  .opt-title { font-weight: 600; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  .opt-desc { color: var(--muted); font-size: .85rem; line-height: 1.4; }
+  .opt-foot { margin-top: auto; padding-top: .2rem; }
+  .voices { display: grid; gap: .9rem; margin-top: 1.1rem; }
+  .voices.two { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
+
+  /* ---------- voice picker ---------- */
+  .picker { min-width: 0; }
+  .pk-cur { display: flex; gap: .5rem; align-items: stretch; }
+  .pk-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: .7rem; text-align: left; font: inherit; color: var(--text); background: var(--well); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: .45rem .9rem .45rem .8rem; cursor: pointer; min-height: 2.9rem; }
+  .pk-toggle:hover { border-color: #6a6151; }
+  .pk-toggle[aria-expanded=true] { border-color: var(--paper); }
+  .pk-toggle[aria-expanded=true] .ico-chev { transform: rotate(180deg); }
+  .pk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .pk-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pk-meta { color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pk-change { color: var(--muted); font-size: .82rem; }
+  .pk-toggle .ico { color: var(--muted); }
+  .play { flex: none; display: inline-grid; place-items: center; width: 2.9rem; min-height: 2.9rem; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: var(--raised); color: var(--text); cursor: pointer; font-size: .95rem; }
+  .play:hover { background: #2e2921; border-color: #6a6151; }
+  .play[data-state=idle] .ico-stop, .play[data-state=idle] .spin,
+  .play[data-state=loading] .ico-play, .play[data-state=loading] .ico-stop,
+  .play[data-state=playing] .ico-play, .play[data-state=playing] .spin { display: none; }
+  .play[data-state=loading] { color: var(--running); border-color: var(--running); }
+  .play[data-state=playing] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
+  .pk-panel { margin-top: .5rem; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--well); overflow: hidden; }
+  .pk-search { display: flex; align-items: center; gap: .7rem; padding: .55rem .6rem; border-bottom: 1px solid var(--line); }
+  .pk-search input { background: var(--surface); min-height: 2.3rem; padding: .4rem .7rem; }
+  .pk-count { color: var(--muted); font-size: .8rem; white-space: nowrap; padding-right: .3rem; }
+  .pk-list { position: relative; max-height: 19rem; overflow-y: auto; overscroll-behavior: contain; padding-bottom: .4rem; }
+  .pk-list ul { list-style: none; margin: 0; padding: 0 .4rem; }
+  .pk-ghead { position: sticky; top: 0; z-index: 1; background: var(--well); color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; padding: .65rem .8rem .3rem; display: flex; justify-content: space-between; gap: 1rem; }
+  .pk-gcount { font-weight: 400; color: var(--faint); }
+  .pk-row { display: flex; gap: .3rem; align-items: stretch; border-radius: 6px; }
+  .pk-row:hover, .pk-row:focus-within { background: var(--raised); }
+  .pk-row.on { background: #2a251c; }
+  .pk-sel { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .6rem; text-align: left; font: inherit; color: var(--text); background: none; border: 0; border-radius: 6px; padding: .45rem .5rem .45rem 1.7rem; cursor: pointer; position: relative; }
+  .pk-row.on .pk-sel::before { content: ""; position: absolute; left: .55rem; top: .95rem; width: .5rem; height: .28rem; border-left: 2px solid var(--paper); border-bottom: 2px solid var(--paper); transform: rotate(-45deg); }
+  .pk-row.on .pk-vname { font-weight: 600; }
+  .pk-vid { color: var(--faint); font-family: var(--mono); font-size: .76rem; }
+  .pk-vnote { color: var(--muted); font-size: .8rem; }
+  .pk-row .play { width: 2.3rem; min-height: 2.1rem; border-color: transparent; background: transparent; font-size: .85rem; margin: .1rem; }
+  .pk-row .play:hover { background: var(--line); }
+  .pk-row .play[data-state=playing] { background: var(--paper); }
+  .pk-empty { padding: 1rem; }
+  .pick-text { display: flex; gap: .5rem; }
+  .pick-text input { flex: 1; min-width: 0; min-height: 2.9rem; font-family: var(--mono); font-size: .9rem; }
+
+  /* ---------- options + convert ---------- */
+  details.card { padding: 0; }
+  details.card > summary { list-style: none; cursor: pointer; padding: 1rem 1.25rem; display: flex; align-items: baseline; gap: .7rem; border-radius: var(--r); }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary .ico { align-self: center; color: var(--muted); transition: transform .15s; }
+  details[open] > summary .ico-chev { transform: rotate(180deg); }
+  .sum-now { flex: 1; min-width: 0; color: var(--muted); font-size: .85rem; text-align: right; }
+  .det-body { padding: 0 1.25rem 1.25rem; display: grid; gap: 1.1rem; }
+  .fmt { display: flex; flex-wrap: wrap; gap: .2rem 1.6rem; }
+  .convert { margin-top: 1.1rem; padding: 1.1rem 1.25rem; border-radius: var(--r); border: 1px solid var(--line-strong); background: linear-gradient(180deg, #221e17, var(--surface)); display: grid; gap: .9rem; }
+  .plan-label { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  .plan { font: 500 1.05rem/1.45 var(--serif); word-break: break-word; }
+  .plan .sep { color: var(--faint); padding: 0 .15rem; }
+  .convert-go { display: flex; flex-wrap: wrap; gap: .8rem 1rem; align-items: center; }
+  .notes { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; font-size: .86rem; color: #f0d999; }
+  .notes li { padding-left: 1.2rem; position: relative; }
+  .notes li::before { content: "!"; position: absolute; left: .2rem; font-weight: 700; color: var(--running); }
+  .notes li.soft { color: var(--muted); }
+  .notes li.soft::before { content: "·"; color: var(--muted); }
+
+  /* ---------- library ---------- */
+  .new { width: 100%; margin-bottom: 1.2rem; }
+  .new[aria-current=page] { border-color: var(--paper); box-shadow: inset 0 0 0 1px var(--paper); }
+  .side-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: .6rem; }
+  .side-head h2 { font: 600 1.08rem/1.3 var(--serif); }
+  .jobs { list-style: none; margin: 0; padding: 2px; display: grid; gap: .5rem; align-content: start; }
+  @media (min-width: 560px) and (max-width: 959px) { .jobs { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); } }
+  .job { width: 100%; display: grid; gap: .4rem; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: .7rem .8rem .75rem; cursor: pointer; }
+  button.job:hover { border-color: var(--line-strong); background: var(--raised); }
+  .job[aria-current=true] { border-color: var(--paper); background: #241f18; box-shadow: inset 3px 0 0 var(--paper); }
+  .job-title { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; line-height: 1.3; }
+  .job-meta { color: var(--muted); font-size: .8rem; display: flex; gap: .5rem; flex-wrap: wrap; align-items: baseline; }
+  .job-foot { display: flex; align-items: center; gap: .6rem; }
+  .segs { display: flex; gap: 3px; flex: 1; max-width: 6.5rem; }
+  .segs i { flex: 1; height: 5px; border-radius: 3px; background: var(--line-strong); }
+  .segs i.done { background: var(--done); } .segs i.failed { background: var(--failed); }
+  .segs i.running { background: var(--running); animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .4; } }
+  .st { margin-left: auto; display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+  .st.pending { color: var(--pending); } .st.running { color: var(--running); } .st.failed { color: var(--failed); } .st.done { color: var(--done); }
+  .st.ready { color: var(--ink); background: var(--done); padding: .12rem .55rem .12rem .45rem; border-radius: 999px; }
+  .job.corrupt { cursor: default; opacity: .75; }
+  .empty { border: 1px dashed var(--line-strong); border-radius: var(--r); padding: 1.6rem 1.2rem; text-align: center; color: var(--muted); }
+  .empty svg { display: block; width: 40px; height: 40px; color: var(--faint); margin: 0 auto .5rem; }
+  .empty strong { display: block; color: var(--text); font: 600 1rem var(--serif); margin-bottom: .2rem; }
+
+  /* ---------- job detail ---------- */
+  .eyebrow { font-size: .78rem; color: var(--muted); letter-spacing: .04em; display: flex; flex-wrap: wrap; gap: .3rem .5rem; align-items: baseline; }
+  #detail-h:focus, #upload-h:focus { outline: none; }   /* focused by script as a landmark, not as a control */
+  #detail-h { font: 600 1.7rem/1.2 var(--serif); word-break: break-word; margin-top: .25rem; outline-offset: 6px; }
+  .chipline { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .7rem; }
+  .chip { font-size: .8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: .12rem .65rem; overflow-wrap: anywhere; }
+  .d-body { display: flex; flex-direction: column; gap: 1rem; margin-top: 1.2rem; }
+  .d-body > * { order: 3; }
+  #d-warnings { order: 0; } #d-progress { order: 1; } #d-audio { order: 2; }
+  #detail[data-ready=true] #d-audio { order: 1; } #detail[data-ready=true] #d-progress { order: 2; }
+  .card > h3, .card .row > h3 { font: 600 1.08rem/1.3 var(--serif); }
+  #d-audio { background: linear-gradient(180deg, #241f18, var(--surface)); border-color: var(--line-strong); }
+  #detail[data-ready=true] #d-audio { border-color: #3d6b4b; }
+  .out { padding: 1rem 0 0; margin-top: 1rem; border-top: 1px solid var(--line); }
+  .out:first-child { border-top: 0; padding-top: 0; margin-top: .8rem; }
+  .out-head { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+  .out-name { flex: 1; min-width: 8rem; word-break: break-word; font-weight: 600; }
+  .out-kind { display: block; font-weight: 400; color: var(--muted); font-size: .82rem; }
+  .out audio { display: block; width: 100%; margin-top: .7rem; height: 44px; border-radius: 999px; }
+  .state { font: 600 1.25rem/1.3 var(--serif); margin: 0 0 .2rem; display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; }
+  .state[data-kind=running] { color: var(--running); } .state[data-kind=failed] { color: var(--failed); } .state[data-kind=done] { color: var(--done); }
+  .elapsed { font: 500 .9rem var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stepper { list-style: none; margin: 1.2rem 0 .2rem; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .step { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: .3rem; min-width: 0; padding: 0 .2rem; }
+  .step::before { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 2px; background: var(--line-strong); }
+  .step:first-child::before { display: none; }
+  .step[data-status=done]::before, .step[data-status=running]::before { background: var(--done); }
+  .dot { position: relative; z-index: 1; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 2px solid var(--line-strong); color: var(--pending); font: 600 .78rem var(--mono); }
+  .step[data-status=done] .dot { border-color: var(--done); background: var(--done); color: var(--ink); }
+  .step[data-status=running] .dot { border-color: var(--running); color: var(--running); box-shadow: 0 0 0 5px rgba(242, 185, 59, .16); }
+  .step[data-status=failed] .dot { border-color: var(--failed); background: var(--failed); color: var(--ink); }
+  .step-name { font-size: .88rem; font-weight: 600; text-transform: capitalize; overflow-wrap: anywhere; }
+  .step-st { font-size: .74rem; color: var(--pending); }
+  .step[data-status=pending] .step-name { color: var(--muted); font-weight: 500; }
+  .step[data-status=running] .step-name, .step[data-status=running] .step-st { color: var(--running); }
+  .step[data-status=done] .step-st { color: var(--done); }
+  .step[data-status=failed] .step-name, .step[data-status=failed] .step-st { color: var(--failed); }
+  @media (max-width: 520px) {
+    .stepper { grid-auto-flow: row; gap: .45rem; }
+    .step { flex-direction: row; text-align: left; gap: .7rem; padding: 0; }
+    .step::before { top: -.45rem; left: 14px; right: auto; width: 2px; height: .45rem; }
+    .step-st { margin-left: auto; font-size: .8rem; }
+  }
+  #d-errors { margin-top: 1rem; }
+  .act { margin-top: 1rem; }
+  .confirm { background: var(--running-bg); border: 1px solid #6b5518; border-radius: var(--r-sm); padding: .8rem .9rem; margin: .9rem 0 0; display: grid; gap: .6rem; }
+  .confirm p { color: #f6e2ab; font-weight: 600; }
+  .chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.1rem, 1fr)); gap: .3rem; margin-top: .9rem; max-height: 7.4rem; overflow-y: auto; padding: 4px; overscroll-behavior: contain; position: relative; }
+  .chapters.few { display: flex; flex-wrap: wrap; max-height: none; }
+  .ch { position: relative; font: 500 .82rem var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .3rem; min-width: 3.1rem; cursor: pointer; }
+  .ch:hover { border-color: var(--line-strong); color: var(--text); }
+  .ch[aria-pressed=true] { background: var(--paper); border-color: var(--paper); color: var(--ink); font-weight: 700; }
+  .ch.dirty::after { content: ""; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--running); border: 2px solid var(--surface); }
+  .ed-bar { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: .9rem 0 .45rem; min-height: 2rem; }
+  .ed-bar .grow { flex: 1; min-width: 8rem; font-weight: 600; }
+  .dirty-flag { display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 600; color: var(--running); background: var(--running-bg); border-radius: 999px; padding: .15rem .65rem; }
+  .dirty-flag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--running); }
+  textarea { display: block; width: 100%; min-height: 17rem; background: var(--well); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: .9rem 1rem; font: 400 1rem/1.65 var(--serif); resize: vertical; }
+  textarea:disabled { opacity: .6; }
+  textarea.dirty { border-color: #8a6d1e; }
+  .msg { font-size: .86rem; color: var(--muted); }
+  .msg.ok { color: var(--done); } .msg.bad { color: var(--failed); }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1.2rem; margin: 0; font-size: .9rem; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+
+  /* ---------- toasts ---------- */
+  .toasts { position: fixed; right: 1.2rem; bottom: 1.2rem; z-index: 40; display: grid; gap: .5rem; width: min(26rem, calc(100vw - 2.4rem)); pointer-events: none; }
+  .toast { pointer-events: auto; display: flex; gap: .7rem; align-items: flex-start; background: #2b261e; border: 1px solid var(--line-strong); border-left: 4px solid var(--muted); border-radius: var(--r-sm); padding: .7rem .5rem .7rem .9rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); animation: rise .18s ease-out; }
+  .toast.ok { border-left-color: var(--done); } .toast.bad { border-left-color: var(--failed); }
+  .toast p { flex: 1; white-space: pre-wrap; word-break: break-word; font-size: .9rem; }
+  .toast b { display: block; font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+  .toast.ok b { color: var(--done); } .toast.bad b { color: var(--failed); }
+  .toast button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: .3rem; border-radius: 4px; font-size: 1rem; display: grid; }
+  .toast button:hover { color: var(--text); background: var(--line); }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .spin { border-right-color: currentColor; border-style: dotted; } }
+</style></head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <svg class="mark" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M6 9.5c4.5-1.6 9-1.2 14 1.6v20c-5-2.8-9.5-3.2-14-1.6z" fill="currentColor" fill-opacity=".14"/>
+      <path d="M26 15v10M30 11v18M34 17v6" stroke-width="2.4"/>
+    </svg>
+    <div class="brand">
+      <h1>audiobook-creator</h1>
+      <p class="tagline">Turn an EPUB, PDF, DOCX, TXT or Markdown file into an audiobook, on this machine.</p>
+    </div>
+    <a class="jump" href="#library">Library<span id="jump-count"></span></a>
+    <span class="where" id="where">Local server</span>
+  </header>
+
+  <div class="shell">
+    <main id="main">
+      <section id="upload" aria-labelledby="upload-h">
+        <h2 class="pane-title" id="upload-h" tabindex="-1">New audiobook</h2>
+        <p class="pane-sub">Four choices, then Convert. Nothing leaves this machine unless you pick a network service.</p>
+        <form id="upload-form" novalidate>
+          <div class="steps">
+            <section class="card" aria-labelledby="s1-h">
+              <div class="sec-head"><span class="num" aria-hidden="true">1</span><h3 id="s1-h">The file</h3></div>
+              <label class="drop" id="drop" for="file">
+                <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h11l6 6v20H9z"/><path d="M20 4v6h6"/><path d="M17.5 25v-9M13.5 19.5l4-4 4 4"/></svg>
+                <span>
+                  <span class="drop-main" id="drop-text">Drop a file here, or choose one</span>
+                  <span class="drop-sub" id="drop-sub">EPUB, PDF, DOCX, TXT, Markdown or HTML</span>
+                </span>
+                <input class="sr" type="file" id="file" accept=".epub,.pdf,.docx,.txt,.md,.html">
+              </label>
+            </section>
+
+            <section class="card">
+              <fieldset>
+                <legend class="sec-head"><span class="num" aria-hidden="true">2</span><span class="sec-title">How should it be read?</span></legend>
+                <div class="opts" id="modes"></div>
+              </fieldset>
+            </section>
+
+            <section class="card" aria-labelledby="s3-h">
+              <div class="sec-head"><span class="num" aria-hidden="true">3</span><h3 id="s3-h">Voice</h3><span class="hint" id="voice-count"></span></div>
+              <fieldset>
+                <legend class="flabel">Speech engine</legend>
+                <div class="opts" id="tts"></div>
+              </fieldset>
+              <div class="voices" id="voice-area">
+                <div id="voice-text-field" hidden>
+                  <label class="flabel" for="voice-text">Voice name</label>
+                  <div class="pick-text">
+                    <input type="text" id="voice-text" value="af_heart" autocomplete="off" spellcheck="false">
+                  </div>
+                </div>
+              </div>
+              <p class="hint" id="voice-note" style="margin-top:.8rem"></p>
+            </section>
+
+            <details class="card" id="options">
+              <summary><span class="num" aria-hidden="true">4</span><span class="sec-title">Options</span><span class="sum-now" id="options-now"></span>
+                <svg class="ico ico-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg></summary>
+              <div class="det-body">
+                <div>
+                  <label class="flabel" for="provider">Language model (LLM) provider</label>
+                  <select id="provider" aria-describedby="provider-note"></select>
+                  <p class="hint" id="provider-note" style="margin-top:.4rem">The default runs on a local Ollama. OpenRouter, Anthropic and Kimi are paid APIs billed per token.</p>
+                </div>
+                <fieldset>
+                  <legend class="flabel">Output formats</legend>
+                  <div class="fmt" id="formats"></div>
+                </fieldset>
+                <div>
+                  <span class="flabel">Privacy and processing</span>
+                  <label class="check"><input type="checkbox" id="local-only"> <span>Local only<small>Block every backend that would send text over the network.</small></span></label>
+                  <label class="check"><input type="checkbox" id="no-llm" aria-describedby="combo-note"> <span>No LLM<small>Rule-based text clean-up. Verbatim mode only.</small></span></label>
+                  <p class="hint" id="combo-note"></p>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div class="convert">
+            <div>
+              <p class="plan-label">What will happen</p>
+              <p class="plan" id="plan"></p>
+            </div>
+            <ul class="notes" id="plan-notes" hidden></ul>
+            <div class="error" id="form-error" role="alert" hidden></div>
+            <div class="convert-go">
+              <button type="submit" class="btn primary big" id="convert" aria-describedby="plan">Convert</button>
+              <span class="hint">Conversions run one at a time; a second one queues.</span>
+            </div>
+            <ul class="warn" id="warnings" hidden></ul>
+          </div>
+        </form>
+      </section>
+
+      <section id="detail" aria-labelledby="detail-h" hidden>
+        <button type="button" class="btn ghost small" id="back" style="margin:0 0 .6rem -.5rem">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3.5L5 8l4.5 4.5"/></svg>New audiobook</button>
+        <p class="eyebrow" id="d-eyebrow"></p>
+        <h2 id="detail-h" tabindex="-1">Job</h2>
+        <div class="chipline" id="d-summary"></div>
+        <div class="d-body">
+          <ul class="warn" id="d-warnings" hidden></ul>
+          <section class="card" id="d-progress" aria-labelledby="prog-h">
+            <h3 id="prog-h" class="sr">Progress</h3>
+            <p class="state" id="d-state-line"><span id="d-state"></span><span class="elapsed" id="d-elapsed" title="Measured in this browser tab, from when the stage was first seen running."></span></p>
+            <p class="hint" id="d-state-sub"></p>
+            <ol class="stepper" id="d-badges"></ol>
+            <div class="error" id="d-errors" role="alert" hidden></div>
+            <div class="row act" id="d-act" hidden><button type="button" class="btn primary" id="retry">Retry</button></div>
+          </section>
+
+          <section class="card" id="d-audio" aria-labelledby="audio-h">
+            <h3 id="audio-h">Listen</h3>
+            <div id="d-outputs"></div>
+          </section>
+
+          <section class="card" id="d-editor" aria-labelledby="ed-h">
+            <div class="row between"><h3 id="ed-h">Chapter text</h3><span class="hint" id="ch-count"></span></div>
+            <p class="hint" style="margin-top:.25rem">Fix what the narration got wrong, save, then re-synthesize. Only the chapters you changed are rebuilt.</p>
+            <div class="confirm" id="confirm" role="group" aria-labelledby="confirm-text" hidden>
+              <p id="confirm-text"></p>
+              <div class="row">
+                <button type="button" class="btn primary small" id="confirm-save">Save and continue</button>
+                <button type="button" class="btn small" id="confirm-discard">Discard changes</button>
+                <button type="button" class="btn ghost small" id="confirm-cancel">Keep editing</button>
+              </div>
+            </div>
+            <div class="chapters" id="d-chapters"></div>
+            <div class="ed-bar">
+              <span class="grow" id="ch-label"></span>
+              <span class="dirty-flag" id="dirty-flag" hidden>Unsaved changes</span>
+              <button type="button" class="btn small" id="ch-prev" disabled>Previous</button>
+              <button type="button" class="btn small" id="ch-next" disabled>Next</button>
+            </div>
+            <label class="sr" for="editor">Chapter text</label>
+            <textarea id="editor" disabled placeholder="Pick a chapter above to read or edit the text that will be spoken."></textarea>
+            <div class="row" style="margin-top:.8rem">
+              <button type="button" class="btn" id="save" disabled>Save</button>
+              <button type="button" class="btn" id="resynth" disabled>Re-synthesize</button>
+              <span class="msg" id="edit-hint"></span>
+            </div>
+          </section>
+
+          <details class="card" id="d-settings">
+            <summary><span class="sec-title">Settings used</span><span class="sum-now"></span>
+              <svg class="ico ico-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg></summary>
+            <div class="det-body"><dl id="d-config"></dl></div>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <aside class="side" id="library" aria-labelledby="jobs-h">
+      <button type="button" class="btn new" id="new-btn" aria-current="page">
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New audiobook</button>
+      <div class="side-head"><h2 id="jobs-h">Library</h2><span class="hint" id="jobs-count"></span></div>
+      <ul class="jobs" id="jobs"></ul>
+    </aside>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <div class="sr" id="status" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const DEFAULTS = {
+  modes: ["verbatim", "rewrite", "podcast", "summary"],
+  providers: ["ollama", "openrouter", "anthropic", "kimi"],
+  tts_backends: ["kokoro", "stub"],
+  formats: ["m4b", "mp3"],
+  stages: ["ingest", "structure", "process", "synthesize", "package"],
+};
+const MODE_INFO = {
+  verbatim: ["Verbatim", "Read as written, with numbers, abbreviations and citation markers cleaned up.", "LLM optional"],
+  rewrite: ["Rewrite", "Re-expressed for listening: tables are summarised aloud and figures described.", "Needs an LLM"],
+  podcast: ["Podcast", "A two-host conversation about the whole text, in two voices.", "Needs an LLM"],
+  summary: ["Summary", "A single-narrator summary of the whole text, about ten minutes.", "Needs an LLM"],
+};
+const PROVIDER_LABEL = { ollama: "Ollama", openrouter: "OpenRouter", anthropic: "Anthropic", kimi: "Kimi" };
+const PAID = ["openrouter", "anthropic", "kimi"];
+const STAGE_VERB = { ingest: "Reading the file", structure: "Finding chapters", process: "Preparing the text", synthesize: "Synthesizing audio", package: "Packaging the audiobook" };
+const FORMAT_KIND = { m4b: "Audiobook with chapter markers", mp3: "MP3 audio", wav: "Uncompressed audio" };
+const STATUSES = ["pending", "running", "done", "failed"];
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ICONS = {
+  play: "M4.5 2.8v10.4l8.5-5.2z", stop: "M3.8 3.8h8.4v8.4H3.8z", check: "M3 8.5l3.2 3.2L13 4.8",
+  x: "M4 4l8 8M12 4l-8 8", chev: "M3.5 6l4.5 4.5L12.5 6", down: "M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10",
+};
+
+let OPT = DEFAULTS;
+let jobs = [];
+let jobsKey = null;    // signature of the rendered list, so polling does not rebuild it for nothing
+let current = null;    // id of the open job
+let detail = null;     // last GET /api/jobs/{id} body, patched by SSE messages
+let stream = null;     // the open EventSource, if any
+let chapter = null;    // stem of the chapter in the editor, e.g. "000"
+let dirty = false;
+let picked = null;     // File chosen by drop
+let pollUntil = 0;     // keep polling until this time even if nothing reads as running
+let outVersion = 0;    // bumped to rebuild players after a run ends
+let pendingAction = null;   // what to do once the unsaved-changes prompt is answered
+const jobWarnings = {};     // id -> preflight warnings from the upload that created it
+const stageSince = {};      // "id|stage" -> when this tab first saw that stage running
+let announcedStage = null;
+
+const $ = (id) => document.getElementById(id);
+// Build an element. Children are appended as nodes/text, so server strings are never parsed as HTML.
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") n.className = v; else if (k in n) n[k] = v; else n.setAttribute(k, v);
+  }
+  n.append(...kids);
+  return n;
+}
+function icon(name) {
+  const s = document.createElementNS(SVG_NS, "svg"), p = document.createElementNS(SVG_NS, "path");
+  s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "ico ico-" + name); s.setAttribute("aria-hidden", "true");
+  p.setAttribute("d", ICONS[name]); s.append(p);
+  return s;
+}
+const basename = (p) => String(p || "").split(/[\\/]/).pop();
+const jobUrl = (id) => "/api/jobs/" + encodeURIComponent(id);
+const hasRunning = (stages) => Object.values(stages || {}).includes("running");
+const hasFailed = (stages) => Object.values(stages || {}).includes("failed");
+const cap = (s) => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+const stageNames = (stages) => OPT.stages.filter((s) => s in stages).concat(Object.keys(stages).filter((s) => !OPT.stages.includes(s)));
+const statusOf = (stages, name) => (STATUSES.includes(stages[name]) ? stages[name] : "pending");
+function clock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return (h ? h + ":" + String(m).padStart(2, "0") : String(m)) + ":" + String(s % 60).padStart(2, "0");
+}
+
+/* ---------- feedback: screen-reader line, toasts, inline messages ---------- */
+function announce(msg) { $("status").textContent = msg || ""; }
+
+function toast(msg, kind) {
+  announce(msg);
+  const box = $("toasts");
+  const close = el("button", { type: "button", "aria-label": "Dismiss message" }, icon("x"));
+  const t = el("div", { class: "toast " + (kind || "") },
+    el("p", null, el("b", null, kind === "bad" ? "Problem" : kind === "ok" ? "Done" : "Started"), String(msg)), close);
+  const drop = () => t.remove();
+  close.addEventListener("click", drop);
+  box.append(t);
+  while (box.children.length > 4) box.firstChild.remove();
+  setTimeout(drop, kind === "bad" ? 14000 : 6000);
+}
+// The old single status line: errors must be impossible to miss, the rest is a quiet note.
+function say(msg, bad) { if (bad) toast(msg, "bad"); else announce(msg); }
+
+function editMsg(msg, kind) {
+  const m = $("edit-hint");
+  m.textContent = msg || ""; m.className = "msg " + (kind || "");
+  if (msg) announce(msg);
+}
+
+function formError(msg) {
+  const box = $("form-error");
+  box.hidden = !msg;
+  box.replaceChildren();
+  if (!msg) return;
+  box.append(el("strong", null, "Could not start"), String(msg));
+  announce(msg);
+  box.scrollIntoView({ block: "nearest" });
+}
+
+async function api(url, opts) {
+  let res;
+  try { res = await fetch(url, opts); }
+  catch { throw new Error("Cannot reach the server. Is it still running?"); }
+  if (!res.ok) {
+    let msg = res.status + " " + res.statusText;
+    try {
+      const body = await res.json();
+      if (body && body.detail) msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+    } catch { /* not JSON; keep the status line */ }
+    throw new Error(msg);
+  }
+  return res;
+}
+
+/* ---------- upload form ---------- */
+const radio = (name) => { const r = document.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : ""; };
+const getMode = () => radio("mode") || OPT.modes[0];
+const getTts = () => radio("tts");
+const ttsInfo = () => (OPT.tts || []).find((t) => t.id === getTts()) || null;
+
+function optionCard(name, value, checked, disabled, title, tags, desc, foot) {
+  const input = el("input", { type: "radio", class: "sr", name, value, checked: !!checked, disabled: !!disabled });
+  const body = el("span", { class: "opt-body" }, el("span", { class: "opt-title" }, title, ...tags));
+  if (desc) body.append(el("span", { class: "opt-desc" }, desc));
+  if (foot) body.append(el("span", { class: "opt-foot" }, foot));
+  return el("label", { class: "opt" }, input, body);
+}
+
+function renderModes() {
+  $("modes").replaceChildren(...OPT.modes.map((m, i) => {
+    const info = MODE_INFO[m] || [cap(m), "", ""];
+    return optionCard("mode", m, i === 0, false, info[0], [], info[1], info[2] ? el("span", { class: "tag" }, info[2]) : null);
+  }));
+}
+
+function renderTts() {
+  const list = OPT.tts, usable = list.filter((t) => t.available !== false);
+  const chosen = (usable.find((t) => t.id === "kokoro") || usable[0] || list[0] || {}).id;
+  $("tts").replaceChildren(...list.map((t) => {
+    const tags = [];
+    if (t.paid) tags.push(el("span", { class: "tag paid" }, "Paid"));
+    if (t.local === true) tags.push(el("span", { class: "tag local" }, "Local"));
+    else if (t.local === false) tags.push(el("span", { class: "tag" }, "Network"));
+    if (t.available === false) tags.push(el("span", { class: "tag block" }, "Unavailable"));
+    return optionCard("tts", t.id, t.id === chosen, t.available === false, t.label || cap(t.id), tags, t.note || "");
+  }));
+}
+
+function planParts() {
+  const mode = getMode(), noLlm = $("no-llm").checked, provider = $("provider").value, t = ttsInfo();
+  const parts = [(MODE_INFO[mode] || [cap(mode)])[0]];
+  parts.push(noLlm ? "No LLM" : provider ? (PROVIDER_LABEL[provider] || cap(provider)) + (PAID.includes(provider) ? " (paid)" : "") : "Default LLM (local Ollama)");
+  const podcast = mode === "podcast" && voices.length;
+  const who = podcast ? voiceName(currentVoice("host1")) + " + " + voiceName(currentVoice("host2")) : voiceName(currentVoice("voice"));
+  parts.push((t ? t.label || cap(t.id) : cap(getTts())) + (t && t.paid ? " (paid)" : "") + ": " + who);
+  const formats = [...document.querySelectorAll("input[name=fmt]:checked")].map((c) => c.value.toUpperCase());
+  parts.push(formats.length ? formats.join(" + ") : "no format chosen");
+  return parts;
+}
+
+function syncForm() {
+  const mode = getMode(), noLlm = $("no-llm"), provider = $("provider"), localOnly = $("local-only").checked;
+  noLlm.disabled = mode !== "verbatim";
+  if (noLlm.disabled) noLlm.checked = false;
+  provider.disabled = noLlm.checked;
+  $("combo-note").textContent = noLlm.disabled ? "No LLM is only available in verbatim mode."
+    : noLlm.checked ? "No LLM will be called, so the provider is ignored." : "";
+  for (const input of document.querySelectorAll('input[name="tts"]')) {   // keep the "Blocked by Local only" tags honest
+    const t = OPT.tts.find((x) => x.id === input.value), title = input.parentNode.querySelector(".opt-title");
+    const old = title.querySelector(".lo");
+    if (old) old.remove();
+    if (t && localOnly && t.local === false && t.available !== false) title.append(el("span", { class: "tag block lo" }, "Blocked by Local only"));
+  }
+  syncVoices();
+  // Heads-up notes live beside Convert, where they are read before the click rather than after it.
+  const t = ttsInfo(), notes = [];
+  if (localOnly && !noLlm.checked && PAID.includes(provider.value))
+    notes.push(["Local only blocks network providers such as " + (PROVIDER_LABEL[provider.value] || provider.value) + "; the server will likely refuse this.", false]);
+  if (localOnly && t && t.local === false)
+    notes.push(["Local only blocks the " + (t.label || t.id) + " speech engine, which runs over the network; the server will refuse this.", false]);
+  const paid = [];
+  if (!noLlm.checked && PAID.includes(provider.value)) paid.push(PROVIDER_LABEL[provider.value] || provider.value);
+  if (t && t.paid) paid.push(t.label || t.id);
+  if (paid.length) notes.push(["Uses a paid service, billed to your account: " + paid.join(" and ") + ".", true]);
+  if (mode !== "verbatim" && !provider.value) notes.push(["This mode needs an LLM. The default is a local Ollama, which must be running.", true]);
+  $("plan-notes").replaceChildren(...notes.map(([text, soft]) => el("li", { class: soft ? "soft" : "" }, text)));
+  $("plan-notes").hidden = !notes.length;
+  const parts = planParts(), plan = $("plan");
+  plan.replaceChildren();
+  parts.forEach((p, i) => { if (i) plan.append(el("span", { class: "sep", "aria-hidden": "true" }, " · "), el("span", { class: "sr" }, ", ")); plan.append(p); });
+  $("options-now").textContent = parts[1] + " · " + parts[3] + (localOnly ? " · Local only" : "");
+}
+
+/* ---------- voices ---------- */
+let voices = [];            // [{id, name, group, language, gender, english, note}] for the chosen backend
+let voiceDefault = "";
+const player = new Audio();
+let playing = null;         // the play button whose preview is loading or sounding
+const pickers = {};
+
+// Voice ids are opaque: they may hold "/", ":" and spaces, so they are compared and sent, never parsed.
+const voiceById = (id) => voices.find((v) => v.id === id);
+const voiceName = (id) => { const v = voiceById(id); return v ? v.name || v.id : id; };
+const voiceGroup = (v) => v.group || [v.language, v.gender].filter(Boolean).join(" · ") || "Voices";
+// Non-English voices read English with their accent, which is the point of picking one.
+function accentOf(v) {
+  if (!v || v.english !== false) return "";
+  const lang = String(v.language || "").replace(/\s*accent$/i, "");
+  return lang ? "English with " + (/^[aeiou]/i.test(lang) ? "an " : "a ") + lang + " accent" : "English with an accent";
+}
+
+function groupedVoices() {
+  // Groups keep the order the server sent them in (English first, then accents); only gathered here.
+  const groups = new Map();
+  for (const v of voices) {
+    const key = voiceGroup(v);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(v);
+  }
+  return [...groups.entries()];
+}
+
+function setPlay(btn, state) {
+  btn.dataset.state = state;
+  const name = btn.dataset.name || "voice";
+  btn.setAttribute("aria-label", state === "loading" ? "Loading preview of " + name + ", press to cancel"
+    : state === "playing" ? "Stop preview of " + name : "Preview " + name);
+}
+
+function playButton(getId, getName) {
+  const btn = el("button", { type: "button", class: "play", title: "Play a short sample" }, icon("play"), icon("stop"), el("span", { class: "spin" }));
+  btn.dataset.name = getName();
+  setPlay(btn, "idle");
+  btn.addEventListener("click", () => { btn.dataset.name = getName(); preview(btn, getId()); });
+  return btn;
+}
+
+function stopPreview() {
+  player.pause();
+  if (playing) { setPlay(playing, "idle"); playing = null; }
+}
+
+async function preview(btn, id) {
+  if (playing === btn) return stopPreview();
+  stopPreview();
+  if (!id) return;
+  const url = "/api/voices/preview?backend=" + encodeURIComponent(getTts()) + "&voice=" + encodeURIComponent(id);
+  playing = btn; setPlay(btn, "loading");
+  try {
+    // Fetched first rather than handed to the player: a failure then carries the server's
+    // reason (missing model files, unknown voice) instead of a bare media error.
+    const blob = await (await api(url)).blob();
+    if (playing !== btn) return;          // another preview was started meanwhile
+    if (player.src) URL.revokeObjectURL(player.src);
+    player.src = URL.createObjectURL(blob);
+    setPlay(btn, "playing");
+    await player.play();
+  } catch (err) {
+    if (playing === btn) { stopPreview(); toast("Preview failed: " + err.message, "bad"); }
+  }
+}
+
+function makePicker(key, label) {
+  const p = { key, value: "", rows: [] };
+  const nameEl = el("span", { class: "pk-name" }), metaEl = el("span", { class: "pk-meta" });
+  const headPlay = playButton(() => p.value, () => voiceName(p.value));
+  const toggle = el("button", { type: "button", class: "pk-toggle", id: key, "aria-expanded": "false", "aria-controls": key + "-panel", "aria-labelledby": key + "-label " + key },
+    el("span", { class: "pk-text" }, nameEl, metaEl), el("span", { class: "pk-change", "aria-hidden": "true" }, "Change"), icon("chev"));
+  const filter = el("input", { type: "search", placeholder: "Filter by name, language, accent…", "aria-label": "Filter the " + label.toLowerCase() + " list", autocomplete: "off", spellcheck: false });
+  const count = el("span", { class: "pk-count" });
+  const list = el("div", { class: "pk-list", role: "group", "aria-label": label + " choices" });
+  const empty = el("p", { class: "hint pk-empty", hidden: true }, "No voices match that filter.");
+  const panel = el("div", { class: "pk-panel", id: key + "-panel", hidden: true }, el("div", { class: "pk-search" }, filter, count), list, empty);
+  p.root = el("div", { class: "picker", id: key + "-field" },
+    el("span", { class: "flabel", id: key + "-label" }, label), el("div", { class: "pk-cur" }, headPlay, toggle), panel);
+
+  const visible = () => p.rows.filter((r) => !r.li.hidden);
+  // Roving tabindex: Tab enters the list at one row, the arrow keys move within it.
+  const rove = (row) => { for (const r of p.rows) r.sel.tabIndex = r.play.tabIndex = r === row ? 0 : -1; };
+
+  p.sync = () => {
+    const v = voiceById(p.value);
+    nameEl.textContent = v ? v.name || v.id : p.value || "Choose a voice";
+    metaEl.textContent = v ? voiceGroup(v) : "";
+    headPlay.dataset.name = voiceName(p.value); setPlay(headPlay, headPlay.dataset.state);
+    for (const r of p.rows) {
+      const on = r.v.id === p.value;
+      r.li.classList.toggle("on", on);
+      r.sel.setAttribute("aria-pressed", String(on));
+    }
+  };
+
+  p.applyFilter = () => {
+    const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    for (const r of p.rows) r.li.hidden = !words.every((w) => r.hay.includes(w));
+    for (const sec of list.children) sec.hidden = !sec.querySelector("li:not([hidden])");
+    const shown = visible();
+    count.textContent = words.length ? shown.length + " of " + p.rows.length : plural(p.rows.length, "voice");
+    empty.hidden = shown.length > 0;
+    rove(shown.find((r) => r.v.id === p.value) || shown[0]);
+  };
+
+  p.build = () => {
+    list.replaceChildren(); p.rows = [];
+    for (const [name, members] of groupedVoices()) {
+      const ul = el("ul", null);
+      const sec = el("div", { class: "pk-group" }, el("div", { class: "pk-ghead" }, name, el("span", { class: "pk-gcount" }, String(members.length))), ul);
+      for (const v of members) {
+        const sel = el("button", { type: "button", class: "pk-sel", "aria-pressed": "false", title: v.id }, el("span", { class: "pk-vname" }, v.name || v.id));
+        // Short ids (af_heart) are worth reading; a long provider path is noise, and stays in the tooltip.
+        if (v.id.length <= 20 && v.id !== v.name) sel.append(el("span", { class: "pk-vid" }, v.id));
+        const extra = v.note || (/accent/i.test(name) ? "" : accentOf(v));   // not twice under an "… accent" heading
+        if (extra) sel.append(el("span", { class: "pk-vnote" }, extra));
+        const play = playButton(() => v.id, () => v.name || v.id);
+        const row = { v, sel, play, li: el("li", { class: "pk-row" }, sel, play),
+          hay: [v.name, v.id, v.group, v.language, v.gender, v.note, v.english === false ? "accent" : ""].filter(Boolean).join(" ").toLowerCase() };
+        sel.addEventListener("click", () => { p.value = v.id; p.sync(); p.open(false); toggle.focus(); stopPreview(); syncForm(); });
+        ul.append(row.li);
+        p.rows.push(row);
+      }
+      list.append(sec);
+    }
+    filter.value = "";
+    p.applyFilter(); p.sync();
+  };
+
+  p.open = (yes) => {
+    if (yes) for (const other of Object.values(pickers)) if (other !== p) other.open(false);
+    panel.hidden = !yes;
+    toggle.setAttribute("aria-expanded", String(yes));
+    if (!yes) return;
+    filter.value = ""; p.applyFilter();
+    const cur = p.rows.find((r) => r.v.id === p.value);
+    if (cur) list.scrollTop = Math.max(0, cur.li.offsetTop - list.clientHeight / 2);
+    filter.focus();
+  };
+
+  toggle.addEventListener("click", () => p.open(panel.hidden));
+  filter.addEventListener("input", p.applyFilter);
+  filter.addEventListener("keydown", (e) => {
+    const shown = visible();
+    if (e.key === "ArrowDown" && shown.length) { e.preventDefault(); rove(shown[0]); shown[0].sel.focus(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (shown.length) shown[0].sel.click(); }   // never submit the form from here
+    else if (e.key === "Escape") { e.preventDefault(); p.open(false); toggle.focus(); }
+  });
+  list.addEventListener("keydown", (e) => {
+    const li = e.target.closest && e.target.closest(".pk-row");
+    if (!li) return;
+    const shown = visible(), i = shown.findIndex((r) => r.li === li), onPlay = e.target.classList.contains("play");
+    let to = null;
+    if (e.key === "ArrowDown") to = shown[Math.min(i + 1, shown.length - 1)];
+    else if (e.key === "ArrowUp") { if (i === 0) { e.preventDefault(); return filter.focus(); } to = shown[i - 1]; }
+    else if (e.key === "Home") to = shown[0];
+    else if (e.key === "End") to = shown[shown.length - 1];
+    else if (e.key === "ArrowRight") { e.preventDefault(); return shown[i].play.focus(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); return shown[i].sel.focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); p.open(false); return toggle.focus(); }
+    if (!to) return;
+    e.preventDefault();
+    rove(to); (onPlay ? to.play : to.sel).focus();
+  });
+  return p;
+}
+
+function currentVoice(which) {
+  if (!voices.length) return which === "voice" ? $("voice-text").value.trim() || voiceDefault || "af_heart" : "";
+  return pickers[which].value;
+}
+
+function syncVoices() {
+  const listed = voices.length > 0, podcast = getMode() === "podcast", t = ttsInfo();
+  $("voice-text-field").hidden = listed;
+  pickers.voice.root.hidden = !listed || podcast;
+  pickers.host1.root.hidden = pickers.host2.root.hidden = !(podcast && listed);
+  $("voice-area").classList.toggle("two", podcast && listed);
+  for (const p of Object.values(pickers)) if (p.root.hidden) p.open(false);
+  $("voice-count").textContent = listed ? plural(voices.length, "voice") : "";
+  const notes = [];
+  if (!listed) notes.push("This engine takes any voice name.");
+  else {
+    if (podcast) notes.push("Podcast mode uses two voices, one per host.");
+    for (const id of new Set(podcast ? [pickers.host1.value, pickers.host2.value] : [pickers.voice.value])) {
+      const v = voiceById(id);
+      if (accentOf(v)) notes.push((v.name || v.id) + " reads " + accentOf(v) + ".");
+    }
+    if (podcast && pickers.host1.value === pickers.host2.value) notes.push("Both hosts have the same voice, so they will be hard to tell apart.");
+    notes.push(t && t.paid ? "The play buttons fetch a short sample; each new preview on this engine costs a fraction of a cent."
+      : "The play buttons play a short sample. The first one takes a few seconds while the model loads.");
+  }
+  $("voice-note").textContent = notes.join(" ");
+}
+
+async function loadVoices() {
+  const backend = getTts();
+  const keep = { voice: pickers.voice.value, host1: pickers.host1.value, host2: pickers.host2.value };
+  stopPreview();
+  let got = {};
+  try { got = await (await api("/api/voices?backend=" + encodeURIComponent(backend))).json(); } catch { got = {}; }
+  if (backend !== getTts()) return;   // the engine was changed again while this was in flight
+  voices = (Array.isArray(got.voices) ? got.voices : []).filter((v) => v && typeof v.id === "string" && v.id);
+  voiceDefault = typeof got.default === "string" ? got.default : "";
+  const has = (id) => !!id && voices.some((v) => v.id === id);
+  // A switch of engine lands on that engine's default; a reload of the same list keeps the choice.
+  const first = has(voiceDefault) ? voiceDefault : has("af_heart") ? "af_heart" : voices.length ? voices[0].id : "";
+  const second = has("am_adam") && first !== "am_adam" ? "am_adam" : (voices.find((v) => v.id !== first) || { id: first }).id;
+  pickers.voice.value = has(keep.voice) ? keep.voice : first;
+  pickers.host1.value = has(keep.host1) ? keep.host1 : first;
+  pickers.host2.value = has(keep.host2) ? keep.host2 : second;
+  if (!voices.length && voiceDefault) $("voice-text").value = voiceDefault;
+  for (const p of Object.values(pickers)) p.build();
+  syncForm();
+}
+
+function normaliseTts(got) {
+  if (Array.isArray(got.tts) && got.tts.length) return got.tts.filter((t) => t && typeof t.id === "string");
+  const known = { kokoro: ["Kokoro", true, "Runs on this machine, free."], stub: ["Stub", true, "Silent test engine."] };
+  return OPT.tts_backends.map((id) => {
+    const k = known[id];   // an older server lists ids only; say nothing about what is not known
+    return { id, label: k ? k[0] : cap(id), local: k ? k[1] : null, paid: false, available: true, note: k ? k[2] : "" };
+  });
+}
+
+async function loadOptions() {
+  let got = {};
+  try { got = await (await api("/api/options")).json(); } catch { got = {}; }
+  OPT = {};
+  for (const k of Object.keys(DEFAULTS)) OPT[k] = Array.isArray(got[k]) && got[k].length ? got[k] : DEFAULTS[k];
+  OPT.tts = normaliseTts(got);
+  renderModes();
+  $("provider").replaceChildren(el("option", { value: "" }, "Default (local Ollama)"),
+    ...OPT.providers.map((v) => el("option", { value: v }, (PROVIDER_LABEL[v] || cap(v)) + (PAID.includes(v) ? " (paid)" : v === "ollama" ? " (local)" : ""))));
+  renderTts();
+  $("formats").replaceChildren(...OPT.formats.map((f, i) =>
+    el("label", { class: "check" }, el("input", { type: "checkbox", name: "fmt", value: f, checked: f === "m4b" || (i === 0 && !OPT.formats.includes("m4b")) }),
+      el("span", null, f.toUpperCase(), el("small", null, FORMAT_KIND[f] || "")))));
+  await loadVoices();
+}
+
+function showPicked(file) {
+  $("drop").classList.toggle("has", !!file);
+  $("drop-text").textContent = file ? file.name : "Drop a file here, or choose one";
+  const size = file ? (file.size >= 104858 ? (file.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(file.size / 1024)) + " KB") : "";
+  $("drop-sub").textContent = file ? size + " · choose or drop another to replace it" : "EPUB, PDF, DOCX, TXT, Markdown or HTML";
+  if (file) formError("");
+}
+
+function wireUpload() {
+  const drop = $("drop"), fileInput = $("file"), form = $("upload-form");
+  for (const key of ["voice", "host1", "host2"]) {
+    pickers[key] = makePicker(key, key === "voice" ? "Voice" : key === "host1" ? "Host 1 voice" : "Host 2 voice");
+    $("voice-area").append(pickers[key].root);
+  }
+  $("voice-text-field").querySelector(".pick-text").prepend(playButton(() => currentVoice("voice"), () => currentVoice("voice")));
+  form.addEventListener("change", (e) => {
+    if (e.target.name === "tts") return loadVoices();
+    if (e.target === fileInput) { picked = null; return showPicked(fileInput.files[0]); }
+    syncForm();
+  });
+  $("voice-text").addEventListener("input", syncForm);
+  player.addEventListener("ended", stopPreview);
+  for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); });
+  for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); });
+  drop.addEventListener("drop", (e) => {
+    const f = e.dataTransfer && e.dataTransfer.files[0];
+    if (!f) return;
+    picked = f; fileInput.value = ""; showPicked(f);
+  });
+  form.addEventListener("submit", upload);
+}
+
+async function upload(e) {
+  e.preventDefault();
+  const file = picked || $("file").files[0];
+  const formats = [...document.querySelectorAll("input[name=fmt]:checked")].map((c) => c.value);
+  if (!file) { formError("Choose a file to convert first."); return $("file").focus(); }
+  if (!formats.length) { $("options").open = true; return formError("Pick at least one output format."); }
+  const mode = getMode();
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  fd.append("mode", mode);
+  fd.append("tts_backend", getTts());
+  fd.append("voice", currentVoice("voice"));
+  if (mode === "podcast" && voices.length) fd.append("podcast_voices", currentVoice("host1") + "," + currentVoice("host2"));
+  fd.append("formats", formats.join(","));
+  fd.append("local_only", $("local-only").checked ? "true" : "false");
+  fd.append("use_llm", $("no-llm").checked ? "false" : "true");
+  fd.append("llm_provider", $("no-llm").checked ? "" : $("provider").value);
+  const btn = $("convert"), warnings = $("warnings");
+  btn.disabled = true; btn.replaceChildren(el("span", { class: "spin" }), "Uploading…");
+  warnings.hidden = true;
+  formError("");
+  stopPreview();
+  announce("Uploading " + file.name + "…");
+  try {
+    const body = await (await api("/api/jobs", { method: "POST", body: fd })).json();
+    const list = Array.isArray(body.warnings) ? body.warnings.map(String) : [];
+    warnings.replaceChildren(...list.map((w) => el("li", null, w)));
+    warnings.hidden = !list.length;
+    if (list.length) jobWarnings[body.id] = list;   // the form is about to give way to the job, so the job shows them too
+    toast("Started " + file.name + (list.length ? " with " + plural(list.length, "warning") + ", shown on the job." : "."));
+    pollUntil = Date.now() + 20000;
+    await loadJobs();
+    openJob(body.id);
+  } catch (err) {
+    formError(err.message);   // the server's 400 detail, verbatim
+  } finally {
+    btn.disabled = false; btn.replaceChildren("Convert");
+  }
+}
+
+/* ---------- library ---------- */
+function jobState(j) {
+  const st = j.stages || {}, names = stageNames(st);
+  const failed = names.find((n) => st[n] === "failed"), running = names.find((n) => st[n] === "running");
+  const done = names.filter((n) => st[n] === "done").length;
+  if (failed) return ["failed", "Failed at " + failed];
+  if (running) return ["running", cap(running) + "…"];
+  if (names.length && done === names.length) return j.has_output ? ["ready", "Ready to play"] : ["done", "Finished"];
+  return ["pending", done ? "Not finished" : "Waiting"];
+}
+
+// The server lists jobs by id, which says nothing about age. Remember when this browser first
+// saw each one, so new conversions rise to the top and stay there across reloads.
+function newestFirst(list) {
+  let seen = null;
+  try { seen = JSON.parse(localStorage.getItem("abc.seen")); } catch { /* private mode, or never set */ }
+  const firstVisit = !seen || typeof seen !== "object";
+  if (firstVisit) seen = {};
+  const next = {};
+  list.forEach((j) => { next[j.id] = j.id in seen ? seen[j.id] : firstVisit ? 0 : Date.now(); });
+  try { localStorage.setItem("abc.seen", JSON.stringify(next)); } catch { /* fine: the order then lasts for this visit only */ }
+  return list.map((j, i) => [j, i]).sort((a, b) => next[b[0].id] - next[a[0].id] || b[1] - a[1]).map((x) => x[0]);
+}
+
+function renderJobs() {
+  const key = JSON.stringify([current, jobs]);
+  if (key === jobsKey) return;   // unchanged: leave focus and scroll position alone
+  jobsKey = key;
+  const box = $("jobs"), focused = box.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  const ready = jobs.filter((j) => jobState(j)[0] === "ready").length;
+  $("jobs-count").textContent = jobs.length ? plural(jobs.length, "job") + (ready ? " · " + ready + " ready" : "") : "";
+  $("jump-count").textContent = jobs.length ? " (" + jobs.length + ")" : "";
+  if (!jobs.length) {
+    return box.replaceChildren(el("li", { class: "empty" }, icon("play"), el("strong", null, "Nothing here yet"),
+      "Your audiobooks will collect here. Choose a file and press Convert to make the first one."));
+  }
+  box.replaceChildren(...jobs.map((j) => {
+    if (j.corrupt) return el("li", null, el("div", { class: "job corrupt" },
+      el("span", { class: "job-title" }, "Unreadable job"), el("span", { class: "job-meta" }, el("code", null, String(j.id)), "its job.json is corrupt")));
+    const st = j.stages || {}, names = stageNames(st), [kind, text] = jobState(j);
+    const done = names.filter((n) => st[n] === "done").length;
+    const state = el("span", { class: "st " + kind });
+    if (kind === "ready") state.append(icon("play"));
+    if (kind === "running") state.append(el("span", { class: "spin" }));
+    state.append(text);
+    const b = el("button", { type: "button", class: "job", "aria-current": String(j.id === current) },
+      el("span", { class: "job-title" }, basename(j.source) || "Untitled"),
+      el("span", { class: "job-meta" }, el("span", null, cap(j.mode)), el("code", null, String(j.id))),
+      el("span", { class: "job-foot" },
+        el("span", { class: "segs", "aria-hidden": "true" }, ...names.map((n) => el("i", { class: statusOf(st, n), title: n + ": " + statusOf(st, n) }))),
+        el("span", { class: "sr" }, done + " of " + names.length + " stages done. "), state));
+    b.dataset.id = j.id;
+    b.addEventListener("click", () => openJob(j.id));
+    return el("li", null, b);
+  }));
+  if (focused) { const again = [...box.querySelectorAll("button.job")].find((b) => b.dataset.id === focused); if (again) again.focus(); }
+}
+
+async function loadJobs() {
+  try {
+    const got = await (await api("/api/jobs")).json();
+    jobs = newestFirst(Array.isArray(got) ? got : []);
+    renderJobs();
+  } catch (err) { say(err.message, true); }
+}
+
+function tick() {
+  const busy = jobs.some((j) => hasRunning(j.stages)) || (detail && detail.active) || Date.now() < pollUntil;
+  if (!busy || document.hidden) return;
+  loadJobs();
+  if (current && !stream) refreshDetail(false);   // covers a run the stream missed
+}
+
+/* ---------- job detail ---------- */
+function stopStream() {
+  if (stream) { stream.close(); stream = null; }
+}
+
+function startStream(id) {
+  stopStream();
+  const es = new EventSource(jobUrl(id) + "/events");
+  stream = es;
+  es.onmessage = (ev) => {
+    if (stream !== es || current !== id || !detail) return;
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    detail.stages = msg.stages || detail.stages;
+    detail.errors = msg.errors || {};
+    detail.active = !!msg.active;
+    renderStatus();
+    if (!detail.active && !hasRunning(detail.stages)) {   // terminal: the server is about to close too
+      stopStream();
+      refreshDetail(true);
+      loadJobs();
+    }
+  };
+  es.onerror = () => {
+    // Fires when the server ends the stream as well as on a real failure. Never let the browser
+    // auto-reconnect; re-read the job instead, which reopens the stream only if it is still active.
+    if (stream !== es) return;
+    stopStream();
+    setTimeout(() => { if (current === id) refreshDetail(true); loadJobs(); }, 1500);
+  };
+}
+
+function tickElapsed() {
+  const running = detail && current ? stageNames(detail.stages || {}).find((n) => detail.stages[n] === "running") : null;
+  const since = running ? stageSince[current + "|" + running] : null;
+  $("d-elapsed").textContent = since ? clock(Date.now() - since) : "";
+}
+
+function renderStatus() {
+  const stages = detail.stages || {}, names = stageNames(stages);
+  const active = !!detail.active, errors = Object.entries(detail.errors || {});
+  const running = names.find((n) => stages[n] === "running"), failed = names.find((n) => stages[n] === "failed");
+  const allDone = names.length > 0 && names.every((n) => stages[n] === "done");
+  for (const n of names) {
+    const k = current + "|" + n;
+    if (stages[n] === "running") { if (!stageSince[k]) stageSince[k] = Date.now(); } else delete stageSince[k];
+  }
+  const stepKey = JSON.stringify([current, names.map((n) => statusOf(stages, n))]), steps = $("d-badges");
+  if (steps.dataset.key !== stepKey) {   // rebuilt only on a change, so the spinner does not restart every second
+    steps.dataset.key = stepKey;
+    steps.replaceChildren(...names.map((name, i) => {
+      const status = statusOf(stages, name);
+      const dot = el("span", { class: "dot", "aria-hidden": "true" });
+      dot.append(status === "done" ? icon("check") : status === "failed" ? icon("x") : status === "running" ? el("span", { class: "spin" }) : String(i + 1));
+      const li = el("li", { class: "step" }, dot, el("span", { class: "step-name" }, name), el("span", { class: "step-st" }, status));
+      if (status === "running") li.setAttribute("aria-current", "step");
+      li.dataset.status = status;
+      return li;
+    }));
+  }
+  const banner = $("d-errors");
+  banner.hidden = !errors.length;
+  banner.replaceChildren();
+  if (errors.length) banner.append(el("strong", null, errors.length > 1 ? "Errors" : "Error"), errors.map(([k, v]) => k + ": " + v).join("\n"));
+  // A job that is neither running here nor finished was interrupted (server restarted,
+  // run crashed before a stage could record its failure): offer to pick it back up.
+  const stalled = !active && !hasFailed(stages) && Object.values(stages).some((v) => v !== "done");
+  $("d-act").hidden = active || !(hasFailed(stages) || stalled);
+  $("retry").textContent = stalled ? "Resume" : "Retry";
+  let text = "", sub = "", kind = "pending";
+  if (active && running) {
+    text = (STAGE_VERB[running] || cap(running)) + "…"; kind = "running";
+    sub = running === "synthesize" ? "This is the long stage: every chapter is spoken in turn. You can leave this page; the job keeps going."
+      : "Stage " + (names.indexOf(running) + 1) + " of " + names.length + ".";
+  } else if (active) { text = "Running…"; kind = "running"; sub = "Waiting for the worker. Conversions run one at a time."; }
+  else if (failed) { text = "Failed at " + failed; kind = "failed"; sub = "Retry picks up from the stage that failed; finished stages are kept."; }
+  else if (stalled) { text = "Not running"; sub = "This job stopped before it finished. Resume picks it back up where it left off."; }
+  else if (allDone) { text = "Finished"; kind = "done"; sub = (detail.outputs || []).length ? "" : "No audio file was produced."; }
+  $("d-state").textContent = text;
+  $("d-state-line").dataset.kind = kind;
+  $("d-state-sub").textContent = sub;
+  $("d-state-sub").hidden = !sub;
+  tickElapsed();
+  const stageKey = current + "|" + (running || "");
+  if (active && running && announcedStage !== stageKey) announce((STAGE_VERB[running] || running) + ".");
+  announcedStage = stageKey;
+  const hasAudio = (detail.outputs || []).length > 0;
+  $("detail").dataset.ready = String(!active && hasAudio);
+  $("audio-h").textContent = active && hasAudio ? "Listen (previous run)" : "Listen";
+  renderEditorState();
+}
+
+function renderEditorState() {
+  const active = !!(detail && detail.active), files = (detail && detail.processed) || [];
+  const stems = files.map((n) => String(n).replace(/\.txt$/, "")), at = stems.indexOf(chapter);
+  $("editor").readOnly = active;
+  $("editor").classList.toggle("dirty", dirty);
+  $("save").disabled = active || !chapter;
+  $("save").classList.toggle("primary", dirty && !active);
+  $("resynth").disabled = active || !files.length;
+  $("resynth").textContent = dirty ? "Save and re-synthesize" : "Re-synthesize";
+  $("dirty-flag").hidden = !dirty;
+  $("ch-prev").disabled = at <= 0;
+  $("ch-next").disabled = at < 0 || at >= stems.length - 1;
+  $("ch-label").textContent = chapter ? "Chapter " + chapter + (at >= 0 ? " · " + (at + 1) + " of " + stems.length : "") : files.length ? "No chapter open" : "";
+  for (const b of $("d-chapters").querySelectorAll(".ch")) b.classList.toggle("dirty", dirty && b.dataset.stem === chapter);
+  const hint = $("edit-hint"), locked = "Editing is locked while the job runs.";
+  if (active) { hint.textContent = locked; hint.className = "msg"; }
+  else if (hint.textContent === locked) hint.textContent = "";
+  if (!dirty) hideConfirm();
+}
+
+function renderConfig() {
+  const c = detail.config || {};
+  const voice = c.mode === "podcast" && Array.isArray(c.podcast_voices) ? c.podcast_voices.join(" + ") : c.voice;
+  const llm = c.use_llm === false ? "off (rule-based)" : (c.llm_provider || "default (local-first)");
+  const rows = [
+    ["Source", basename(c.source)], ["Mode", c.mode], ["TTS backend", c.tts_backend], ["Voice", voice],
+    ["Formats", (c.formats || []).join(", ")], ["Local only", c.local_only ? "yes" : "no"], ["LLM", llm],
+    ["Backends used", (detail.backends_used || []).join(", ") || "none yet"],
+  ];
+  $("d-config").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", null, k), el("dd", null, String(v == null ? "" : v))]));
+  const chips = [cap(c.mode), c.use_llm === false ? "No LLM" : "LLM: " + (c.llm_provider || "default"), cap(c.tts_backend),
+    (c.formats || []).join(" + ").toUpperCase()].filter(Boolean);
+  if (c.local_only) chips.push("Local only");
+  $("d-summary").replaceChildren(...chips.map((t) => el("span", { class: "chip" }, String(t))));
+}
+
+function renderChapters() {
+  const files = detail.processed || [], box = $("d-chapters");
+  $("ch-count").textContent = files.length ? plural(files.length, "chapter") : "";
+  box.classList.toggle("few", files.length <= 24);
+  if (!files.length) return box.replaceChildren(el("span", { class: "hint" }, "No processed chapters yet. They appear once the text has been prepared."));
+  box.replaceChildren(...files.map((name) => {
+    const stem = String(name).replace(/\.txt$/, "");
+    const b = el("button", { type: "button", class: "ch", "aria-pressed": String(stem === chapter), "aria-label": "Chapter " + stem }, stem);
+    b.dataset.stem = stem;
+    b.addEventListener("click", () => loadChapter(stem));
+    return b;
+  }));
+  const on = box.querySelector('[aria-pressed="true"]');
+  if (on && files.length > 24) box.scrollTop = Math.max(0, on.offsetTop - box.clientHeight / 2);
+}
+
+function renderOutputs() {
+  const files = detail.outputs || [], box = $("d-outputs");
+  const key = current + "|" + outVersion + "|" + files.join("|");
+  if (box.dataset.key === key) return;   // unchanged: leave the players alone so playback isn't cut off
+  box.dataset.key = key;
+  if (!files.length) return box.replaceChildren(el("p", { class: "hint", style: "margin-top:.4rem" }, "No audio yet. The players appear here when the job finishes."));
+  box.replaceChildren(...files.map((name) => {
+    const url = jobUrl(current) + "/outputs/" + encodeURIComponent(name);
+    const ext = String(name).split(".").pop().toLowerCase();
+    // ?v= only defeats the browser cache after a re-synthesis rewrites a file under the same name.
+    return el("div", { class: "out" },
+      el("div", { class: "out-head" },
+        el("span", { class: "tag" }, ext),
+        el("span", { class: "out-name" }, name, el("span", { class: "out-kind" }, FORMAT_KIND[ext] || "")),
+        el("a", { class: "btn small", href: url, download: name }, icon("down"), "Download")),
+      el("audio", { controls: true, preload: "none", src: url + "?v=" + outVersion, "aria-label": name }));
+  }));
+}
+
+function renderWarnings() {
+  const list = jobWarnings[current] || [], box = $("d-warnings");
+  box.replaceChildren(...list.map((w) => el("li", null, w)));
+  box.hidden = !list.length;
+}
+
+async function refreshDetail(runEnded) {
+  const id = current;
+  if (!id) return;
+  let got;
+  try { got = await (await api(jobUrl(id))).json(); }
+  catch (err) {
+    if (current !== id) return;
+    say(err.message, true);
+    if (!detail) showNew(true);   // nothing to show for this id (a stale link, a deleted job)
+    return;
+  }
+  if (current !== id) return;   // another job was opened while this was in flight
+  detail = got;
+  const name = basename((got.config || {}).source) || "Job " + id;
+  if (runEnded) {
+    outVersion++;
+    const failed = Object.values(got.stages || {}).includes("failed");
+    toast(name + (failed ? " failed." : (got.outputs || []).length ? " is ready to play." : " finished."), failed ? "bad" : "ok");
+  }
+  $("detail-h").textContent = name;
+  $("d-eyebrow").replaceChildren("Job", el("code", null, id));
+  renderStatus(); renderConfig(); renderChapters(); renderOutputs(); renderWarnings();
+  if (got.active && !stream) startStream(id);
+}
+
+/* Unsaved edits: ask inline, next to the editor, and only then carry out what was asked. */
+function guard(what, action) {
+  if (!dirty) return action();
+  pendingAction = action;
+  $("confirm-text").textContent = "Chapter " + chapter + " has unsaved changes. Save them before you " + what + "?";
+  const box = $("confirm");
+  box.hidden = false;
+  box.scrollIntoView({ block: "center" });
+  $("confirm-save").focus({ preventScroll: true });
+  announce($("confirm-text").textContent);
+}
+function hideConfirm() { $("confirm").hidden = true; pendingAction = null; }
+
+function setRoute(id) {
+  try { history.replaceState(null, "", id ? "#job=" + id : location.pathname + location.search); } catch { /* not essential */ }
+}
+
+function showNew(quiet) {
+  guard("leave this job", () => {
+    stopStream();
+    current = null; detail = null; chapter = null; dirty = false;
+    hideConfirm();
+    $("detail").hidden = true; $("upload").hidden = false;
+    $("new-btn").setAttribute("aria-current", "page");
+    setRoute(null);
+    renderJobs();
+    if (quiet === true) return;
+    $("upload").scrollIntoView({ block: "start" });
+    $("upload-h").focus({ preventScroll: true });
+  });
+}
+
+function openJob(id) {
+  if (id === current && detail) { $("detail").scrollIntoView({ block: "start" }); return $("detail-h").focus({ preventScroll: true }); }
+  guard("open another job", () => {
+    stopStream(); stopPreview();
+    current = id; detail = null; chapter = null; dirty = false; announcedStage = null;
+    hideConfirm();
+    const editor = $("editor");
+    editor.value = ""; editor.disabled = true; editor.classList.remove("dirty");
+    $("d-outputs").dataset.key = ""; $("d-badges").dataset.key = "";
+    for (const box of ["d-badges", "d-config", "d-chapters", "d-outputs", "d-summary", "d-eyebrow"]) $(box).replaceChildren();
+    $("d-errors").hidden = true; $("d-act").hidden = true; $("d-warnings").hidden = true; $("dirty-flag").hidden = true;
+    $("d-state").textContent = "Loading…"; $("d-state-line").dataset.kind = "pending"; $("d-state-sub").hidden = true;
+    $("d-elapsed").textContent = ""; $("ch-label").textContent = ""; $("ch-count").textContent = "";
+    $("save").disabled = $("resynth").disabled = $("ch-prev").disabled = $("ch-next").disabled = true;
+    editMsg("");
+    const row = jobs.find((j) => j.id === id);
+    $("detail-h").textContent = (row && basename(row.source)) || "Job " + id;
+    $("upload").hidden = true; $("detail").hidden = false;
+    $("detail").dataset.ready = "false";
+    $("new-btn").removeAttribute("aria-current");
+    setRoute(id);
+    renderJobs();
+    // Opening a job is a navigation: bring it to the top and put the keyboard there.
+    $("detail").scrollIntoView({ block: "start" });
+    $("detail-h").focus({ preventScroll: true });
+    refreshDetail(false);
+  });
+}
+
+function loadChapter(stem) {
+  if (stem === chapter) return;
+  guard("open chapter " + stem, async () => {
+    const id = current, editor = $("editor");
+    try {
+      const text = await (await api(jobUrl(id) + "/processed/" + encodeURIComponent(stem))).text();
+      if (current !== id) return;
+      chapter = stem; dirty = false;
+      editor.value = text; editor.disabled = false;
+      editMsg("");
+      renderChapters(); renderEditorState();
+      const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+      if (!(detail && detail.active)) $("edit-hint").textContent = plural(words, "word") + ".";
+      announce("Loaded chapter " + stem + ", " + plural(words, "word") + ".");
+    } catch (err) { editMsg(err.message, "bad"); }
+  });
+}
+
+function stepChapter(by) {
+  const stems = ((detail && detail.processed) || []).map((n) => String(n).replace(/\.txt$/, ""));
+  const to = stems[stems.indexOf(chapter) + by];
+  if (to) loadChapter(to);
+}
+
+async function saveProcessed(stem) {
+  if (!current || !stem) return false;
+  const text = $("editor").value;
+  if (!text.trim()) { editMsg("Chapter text cannot be empty.", "bad"); return false; }
+  try {
+    await api(jobUrl(current) + "/processed/" + encodeURIComponent(stem),
+      { method: "PUT", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: text });
+    dirty = false;
+    renderEditorState();
+    editMsg("Saved chapter " + stem + ". Re-synthesize to hear the change.", "ok");
+    return true;
+  } catch (err) { editMsg(err.message, "bad"); return false; }
+}
+
+async function resume(fromStage) {
+  const id = current;
+  if (!id) return;
+  if (dirty && !(await saveProcessed(chapter))) return;   // never re-synthesize stale text
+  try {
+    const opts = { method: "POST" };
+    if (fromStage) {
+      opts.headers = { "Content-Type": "application/json" };
+      opts.body = JSON.stringify({ from_stage: fromStage });
+    }
+    await api(jobUrl(id) + "/resume", opts);
+    announce(fromStage ? "Re-running from " + fromStage + "…" : "Retrying job " + id + "…");
+    pollUntil = Date.now() + 20000;
+    if (current === id && detail) {
+      detail.active = true;
+      renderStatus();
+      startStream(id);
+      if (fromStage) $("d-progress").scrollIntoView({ block: "nearest" });
+    }
+    loadJobs();
+  } catch (err) {
+    if (fromStage) editMsg(err.message, "bad"); else say(err.message, true);
+  }
+}
+
+$("editor").addEventListener("input", () => { if (!dirty) { dirty = true; editMsg(""); renderEditorState(); } });
+$("editor").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (!$("save").disabled) saveProcessed(chapter); }
+});
+$("save").addEventListener("click", () => saveProcessed(chapter));
+$("resynth").addEventListener("click", () => resume("synthesize"));
+$("retry").addEventListener("click", () => resume());
+$("ch-prev").addEventListener("click", () => stepChapter(-1));
+$("ch-next").addEventListener("click", () => stepChapter(1));
+$("new-btn").addEventListener("click", () => showNew());
+$("back").addEventListener("click", () => showNew());
+$("confirm-save").addEventListener("click", async () => {
+  const action = pendingAction;   // a successful save clears the prompt, and with it the pending action
+  if (await saveProcessed(chapter)) { hideConfirm(); if (action) action(); }
+});
+$("confirm-discard").addEventListener("click", () => { const action = pendingAction; dirty = false; hideConfirm(); if (action) action(); });
+$("confirm-cancel").addEventListener("click", () => { hideConfirm(); $("editor").focus(); });
+window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+
+$("where").textContent = "Running locally · " + (location.host || "this machine");
+wireUpload();
+loadOptions();
+loadJobs().then(() => {
+  const m = /^#job=([0-9a-f]{8})$/.exec(location.hash);
+  if (m) openJob(m[1]);
+});
+setInterval(tick, 3000);
+setInterval(tickElapsed, 1000);
+</script>
+</body></html>
