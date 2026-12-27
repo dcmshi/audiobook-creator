@@ -1,7 +1,7 @@
 # Audiobook Creator — Design Spec
 
 **Date:** 2026-08-06
-**Status:** Approved (brainstorm complete). Plan 1 shipped 2026-08-07 — see Implementation Status at the end of this document.
+**Status:** Approved (brainstorm complete). Plans 1–3 shipped (2026-08-07, 2026-08-11, 2026-12-27) — see Implementation Status at the end of this document.
 
 ## Purpose
 
@@ -168,4 +168,19 @@ Plan 2 controller rulings that superseded plan-literal values (each argued in th
 Accepted asymmetries (reasoned in fix rounds; do not relitigate): Anthropic prompt-cache block is a no-op below the 512-token minimum (plan-mandated shape kept); `resume` has no preflight (in-stage failure, exit 1 vs preflight's 2); rewrite rejects markup on the success path but sanitizes on the fallback path; the LLM cache stores pre-validation responses.
 
 **Open items for the user (parked plan-mandated findings):** (1) the Anthropic credential probe only detects env keys — an `ant auth login` OAuth profile silently downgrades verbatim to rules under `--llm anthropic`; (2) adaptive thinking shares the `max_tokens` budget on `claude-opus-5` — defaults of 2048/1024 can silently pay for thinking and return rule-based output; settle before real-money runs. Also unverified: any paid-provider end-to-end run (`-m llm_live`), and a listening pass on two-voice podcast audio.
-**Plan 3 — web UI: planned** (`docs/superpowers/plans/2026-08-07-web-ui.md`).
+**Plan 3 — web UI: SHIPPED 2026-12-27** (plan: `docs/superpowers/plans/2026-08-07-web-ui.md`; 380 hermetic tests). `abc serve` binds 127.0.0.1; routes cover job listing, upload, SSE progress, processed-text read/save, resume, and output download. Usage and screenshots are in the README.
+
+Additions and deviations relative to the Plan 3 text:
+- The frontend is one self-contained `index.html` as planned, but well past the plan's ~350-line sketch: a master–detail layout (library sidebar, composer or job view), mode and engine cards, a searchable voice picker with per-voice preview, a stage stepper, and an unsaved-changes prompt in the chapter editor.
+- Extra routes: `GET /api/options` (modes, providers, TTS engines with availability, formats, stages), `GET /api/voices`, and `GET /api/voices/preview` (a fixed sample sentence, synthesized once and cached under `jobs/.voice-previews/`).
+- Saving chapter text is refused while the job is running (409) and for a chapter that does not exist (404).
+- `Job.save` / `Job.load` retry on Windows sharing violations: the UI's once-a-second read of `job.json` could collide with the pipeline's atomic replace and kill the run.
+- The detail view offers Resume for a job that is neither running nor finished (server restarted, or a run that died before recording a failure).
+
+**Also shipped 2026-12-26/27, outside the three plans:**
+- OpenRouter LLM provider (`--llm openrouter`, opt-in, refused under `local_only`); Kimi and OpenRouter share one OpenAI-compatible client. This largely sidesteps the two parked Anthropic items above for anyone using OpenRouter, though they remain open for `--llm anthropic`. Verified live for `summary`, `rewrite`, and `podcast` on a short document.
+- `summary` mode: a single-narrator whole-document summary with a word target of a quarter of the source, capped at about ten minutes. Stray markup is sanitized rather than rejected (unlike podcast), since plain prose loses nothing by it.
+- Native `.txt` / `.md` ingest, so plain text needs no Docling.
+- TTS: voice listing and validation at preflight; British Kokoro voices phonemized as `en-gb`; Kokoro's Hindi voices are not offered (owner preference). A second backend, `openrouter`, reaches hosted voices through OpenRouter's speech endpoint (non-local, opt-in, decoded through ffmpeg) — this stands in for the spec's planned OpenAI/Gemini TTS backends. Its picker is curated to English plus Chinese-, Japanese- and Korean-accented English.
+
+**Still unverified:** a full-length book or a real PDF through the LLM modes; a full conversion with the hosted voices (previews only so far); a listening pass on two-voice podcast audio and on the accent voices.

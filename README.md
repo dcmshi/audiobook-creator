@@ -1,90 +1,145 @@
 # audiobook-creator
 
 Turn EPUBs, PDFs, Word documents, and plain text into audiobooks — per-chapter
-MP3s or an M4B with chapter markers — using local-first TTS. Runs entirely on
-your machine unless you opt in to a hosted LLM.
+MP3s or an M4B with chapter markers. It runs on your machine with a local
+voice by default; hosted LLMs and hosted voices are opt-in per job.
 
-## Prerequisites
+![The web UI: choose a file, how it should be read, a voice, and options](docs/images/web-composer.png)
 
-- **Python 3.13** managed with [uv](https://docs.astral.sh/uv/)
-- **ffmpeg + ffprobe on PATH** — e.g. `winget install Gyan.FFmpeg` (restart your
-  shell afterwards so the PATH change is picked up by `uv run`)
-- **Kokoro model files** (local TTS voice, ~340 MB total) in `models/`:
+## What it does
 
-      mkdir models
-      curl -L -o models/kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
-      curl -L -o models/voices-v1.0.bin  https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+- **Reads four ways:** word for word (`verbatim`), re-expressed for listening
+  (`rewrite`), as a two-host conversation (`podcast`), or as a ten-minute
+  spoken `summary`.
+- **Takes** `.epub`, `.txt`, and `.md` out of the box; `.pdf`, `.docx`, and
+  HTML with the optional Docling extra.
+- **Speaks** with Kokoro, a local voice model (50 voices, free), or with hosted
+  voices through OpenRouter (paid), including Chinese-, Japanese- and
+  Korean-accented English.
+- **Two frontends, one engine:** a web UI (`abc serve`) and a CLI (`abc`),
+  sharing the same resumable jobs.
 
-  Set `ABC_MODELS_DIR` to keep them elsewhere.
+## Install
+
+You need **Python 3.13** with [uv](https://docs.astral.sh/uv/), and **ffmpeg +
+ffprobe on PATH** (e.g. `winget install Gyan.FFmpeg`, then restart your shell
+so `uv run` sees the new PATH).
+
+    uv sync                 # base install: EPUB, .txt, .md
+    uv sync --extra pdf     # optional: PDF / DOCX / HTML via Docling (pulls PyTorch)
+
+Download the Kokoro model files (~340 MB) into `models/`:
+
+    mkdir models
+    curl -L -o models/kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
+    curl -L -o models/voices-v1.0.bin  https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+
+Set `ABC_MODELS_DIR` to keep them elsewhere. Then check the setup:
+
+    uv run abc doctor       # ffmpeg, docling, model files, and which LLM providers are usable
+
+For the paid features, copy `.env.example` to `.env` (git-ignored), add your
+`OPENROUTER_API_KEY`, and start commands with `uv run --env-file .env`.
 
 > **PDF ingest on Windows.** docling's layout model compiles through PyTorch
 > Inductor, which shells out to MSVC. Without `cl.exe` on `PATH` that aborts the
 > run, so `TORCHDYNAMO_DISABLE=1` is set for you before docling loads. Set it
 > yourself to override.
 
-## Setup
+## Using the web UI
 
-    uv sync                 # base install (EPUB, .txt, .md)
-    uv sync --extra pdf     # + PDF/DOCX/HTML via Docling (pulls the PyTorch stack)
-    uv run abc doctor       # verify ffmpeg, docling, and model files
+    uv run abc serve                                      # http://127.0.0.1:8765
+    uv run --env-file .env abc serve                      # with keys for the paid options
+    uv run abc serve --port 9000 --jobs-dir D:/audiobooks/jobs
 
-## Usage
+Open the address it prints. A conversion is four choices and a button:
+
+1. **The file** — drop it on the page or choose it.
+2. **How should it be read?** — one of the four modes; each card says whether
+   it needs an LLM.
+3. **Voice** — pick the speech engine, then a voice. Every voice has a play
+   button for a short sample.
+4. **Options** — LLM provider, output formats (M4B and/or MP3), *Local only*
+   (block every network service for this job), and *No LLM* (verbatim only).
+
+The line above **Convert** spells out what will happen, including anything
+paid or sent over the network. If a job cannot run as configured, the reason
+appears next to the button and nothing is created.
+
+### Choosing a voice
+
+![The voice picker, filtered to the accent voices of the hosted engine](docs/images/web-voices.png)
+
+The picker is searchable and grouped, and every group is tagged with the
+engine it belongs to: **Kokoro · free** or **OpenRouter · paid**. Switching the
+speech engine swaps the list. Podcast mode shows two pickers, one per host.
+
+### Following a job
+
+![A finished job: players and downloads, the five stages, and the chapter text editor](docs/images/web-job.png)
+
+The **Library** on the left lists every job, including ones started from the
+CLI. Opening one shows:
+
+- **Progress** through the five stages (ingest, structure, process,
+  synthesize, package). Synthesize is the long one.
+- **Listen** — a player and a download link for each output, once it is ready.
+- **Chapter text** — the exact text that was spoken. Fix what the narration
+  got wrong, **Save**, then **Re-synthesize**: only the chapters you changed
+  are rebuilt.
+- **Retry / Resume** — shown when a stage failed or a run was interrupted.
+
+The server binds `127.0.0.1` only and has no login: it is a single-user tool
+for this machine, not something to expose on a network. Conversions run one at
+a time; a second upload queues behind the first.
+
+## Using the CLI
 
     uv run abc convert book.epub                          # -> M4B with chapters
     uv run abc convert paper.pdf --format mp3             # per-chapter MP3s
     uv run abc convert book.epub --format m4b --format mp3
     uv run abc convert notes.txt                          # .txt / .md, no extra needed
     uv run abc convert report.docx                        # Word, via the pdf extra
+    uv run abc convert book.epub --voice bf_emma          # pick a Kokoro voice
+    uv run abc convert book.epub --no-llm                 # word for word, rule-based cleanup only
     uv run abc convert report.pdf --local-only            # hard-block network backends
-    uv run abc convert book.epub --voice am_adam          # pick a Kokoro voice
 
     uv run abc jobs                                       # list jobs + stage status
     uv run abc resume <job-id>                            # continue a failed/interrupted job
     uv run abc preview <job-id>                           # ~30s audition -> output/preview.wav
     uv run abc doctor                                     # environment checkup
-    uv run abc serve                                      # web UI at http://127.0.0.1:8765
 
 Outputs land in `jobs/<job-id>/output/`.
 
-## Web UI
+## Voices
 
-`uv run abc serve` starts a local page over the same engine and the same `jobs/`
-directory as the CLI, so a job started in one shows up in the other. Drop a
-file on the page, pick the mode, voice, output formats and privacy options, and
-watch each stage's progress live. When it finishes, play or download the result
-in the browser, or open a chapter's processed text, fix what the narration got
-wrong, and re-synthesize — only the chapters you changed are rebuilt.
+| Engine | Cost | Voices |
+|---|---|---|
+| `kokoro` (default) | Free, runs on your machine | 50: American and British English, plus Spanish, French, Italian, Brazilian Portuguese, Japanese and Mandarin voices |
+| `openrouter` | Paid per character; text is sent to OpenRouter | 78: English from Microsoft (US, UK, Australia), ElevenLabs and Google, plus Chinese-, Japanese- and Korean-accented English |
 
-The voice picker lists the voices in the installed Kokoro voices file (50 of
-v1.0's 54 — the Hindi ones are left out — grouped by language and gender) with a preview that plays a short sample;
-podcast mode gets one picker per host. British voices are phonemized as British
-English. The other languages' voices will read English text with an accent —
-the pipeline itself is English-only.
+**Kokoro.** Voice ids are `<language><gender>_<name>`: `af_heart` is an
+American English female voice, `bm_george` a British male one. British voices
+are phonemized as British English. The other languages' voices read English
+text with an accent — the pipeline itself is English-only. The Hindi
+voices in the model file are not offered.
 
-### Hosted voices (optional, paid)
-
-`--tts-backend openrouter` (or "OpenRouter voices" in the web UI) uses the same
-`OPENROUTER_API_KEY` as the LLM provider to reach more natural hosted voices:
-English voices from Microsoft, ElevenLabs and Google, plus native Chinese,
-Korean and Japanese speakers who read English with that accent. A voice is
-named `<model>::<voice>`:
+**OpenRouter voices (optional).** `--tts-backend openrouter`, or "OpenRouter
+voices" in the web UI, uses the same `OPENROUTER_API_KEY` as the LLM provider;
+no separate account with a voice vendor is needed. The accent voices are native
+Chinese, Japanese and Korean speakers reading English. A voice is named
+`<model>::<voice>`:
 
     uv run --env-file .env abc convert book.epub --tts-backend openrouter \
         --voice "microsoft/mai-voice-2.1-flash::zh-CN-Mei:MAI-Voice-2.1-Flash"
 
-This sends the book's text to OpenRouter and is billed per character — on
-2026-12-27, $15 per million characters for the Microsoft and Inworld voices and
-$40 for ElevenLabs, so a 500,000-character book is roughly $7.50 to $20. It is
-refused under `--local-only`, and never used unless a job names it. Finished
-chunks are cached, so resuming a job does not pay for them twice.
+This is billed per character — on 2026-12-27, $15 per million characters for
+the Microsoft and Inworld voices and $40 for ElevenLabs, so a
+500,000-character book is roughly $7.50 to $20. It is refused under
+`--local-only`, and never used unless a job names it. Finished chunks are
+cached, so resuming a job does not pay for them twice; a preview in the web UI
+costs a fraction of a cent once and is cached after that.
 `ABC_OPENROUTER_TTS_MODELS` (comma-separated) replaces the model list.
-
-    uv run abc serve --port 9000 --jobs-dir D:/audiobooks/jobs
-    uv run --env-file .env abc serve                      # with API keys for paid LLM modes
-
-The server binds `127.0.0.1` only and has no login: it is a single-user tool for
-this machine, not something to expose on a network. Conversions run one at a
-time; a second upload queues behind the first.
 
 ## LLM-powered modes
 
@@ -102,6 +157,11 @@ Four text modes. `verbatim` needs no LLM; the others do.
     uv run --env-file .env abc convert report.docx --mode summary --llm openrouter
     uv run abc convert book.epub --no-llm                  # rule-based text only
 
+`verbatim --no-llm` is the closest to a word-for-word reading. It still drops
+bracketed citation markers like `[12]`, expands a few abbreviations ("e.g.",
+"et al.", "Fig."), says "percent" for `%`, and skips front and back matter
+such as the contents page and references.
+
 ### Providers
 
 | Provider | Cost | How it is chosen |
@@ -112,7 +172,7 @@ Four text modes. `verbatim` needs no LLM; the others do.
 | `kimi` | Paid API | Only with `--llm kimi` or `ABC_LLM=kimi` |
 
 A paid provider never runs unless you ask for it. With no flag and no Ollama
-running, `verbatim` quietly uses its rule-based path and the other two modes
+running, `verbatim` quietly uses its rule-based path and the other modes
 refuse to start rather than spending money you did not authorise.
 
 > **Billing warning — a chat subscription is not API access.** Claude Pro/Max
@@ -140,6 +200,8 @@ Keys can live in a `.env` file (git-ignored; see `.env.example`), loaded with
 | `ABC_OPENROUTER_MODEL` | OpenRouter model (default `deepseek/deepseek-v4.1-flash`) |
 | `ABC_OPENROUTER_REASONING` | Reasoning effort sent to OpenRouter (default `low`; `off` sends none) |
 | `ABC_OPENROUTER_URL` | OpenRouter endpoint (default `https://openrouter.ai/api/v1`) |
+| `ABC_OPENROUTER_TTS_MODELS` | Hosted voice models offered, comma-separated (default: Microsoft MAI, ElevenLabs Flash, Gemini Flash TTS, Inworld) |
+| `ABC_MODELS_DIR` | Where the Kokoro model files live (default `models/`) |
 | `ANTHROPIC_API_KEY` | Anthropic credentials |
 | `ABC_LLM_MODEL` | Anthropic model (default `claude-opus-5`) |
 | `MOONSHOT_API_KEY` | Kimi credentials |
@@ -156,7 +218,7 @@ Keys can live in a `.env` file (git-ignored; see `.env.example`), loaded with
 
 `--local-only` hard-blocks every network backend for that job, so work
 documents stay on the machine. Under `--local-only` the OpenRouter, Anthropic
-and Kimi providers are refused outright, and Ollama is accepted only when its URL points
+and Kimi providers and the OpenRouter voices are refused outright, and Ollama is accepted only when its URL points
 at this machine — a LAN or hosted Ollama is still off-box and is rejected
 before a single request is sent.
 
@@ -181,7 +243,8 @@ crash or Ctrl-C left off — long TTS runs never start over.
 
 ## Fix the text, keep the audio
 
-The processed text is meant to be edited. If the narration mangles something:
+The processed text is meant to be edited — in the web UI's chapter editor, or
+by hand. If the narration mangles something:
 
 1. Edit `jobs/<id>/processed/NNN.txt` (plain text; `[[pause]]` marks pauses)
 2. `uv run abc resume <id> --from-stage synthesize`
@@ -197,10 +260,9 @@ chapter was misclassified, edit its `"matter"` field in
 
 ## Project status
 
-v0.3 (Plans 1-3 of 3): verbatim narration with rule-based cleanup, Kokoro
-local TTS, EPUB + PDF ingest, MP3/M4B packaging, plus the LLM layer —
-spoken-friendly `rewrite`, two-voice `podcast`, single-narrator `summary`,
-figure and table verbalization, and figure descriptions via vision — plus an
-OpenRouter provider and native `.txt` / `.md` ingest, and a localhost web UI
-(`abc serve`) for upload, live progress, text editing and playback. Design docs
-live in `docs/superpowers/specs/`.
+v0.3 — all three planned stages are in: the core pipeline and CLI, the LLM
+layer (`rewrite`, `podcast`, `summary`, figure and table verbalization), and
+the web UI. Beyond the original plan: an OpenRouter LLM provider, native
+`.txt` / `.md` ingest, voice previews, and hosted voices. Not yet done: a
+length setting for summaries, and chapter include/exclude in the web UI.
+Design docs live in `docs/superpowers/specs/`.
