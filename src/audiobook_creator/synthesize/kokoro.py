@@ -36,6 +36,9 @@ _LANGUAGES = {
     "z": "Mandarin Chinese",
 }
 _GENDERS = {"f": "female", "m": "male"}
+# Languages whose voices are in the file but not offered: the owner does not want
+# Hindi-accented English among the choices.
+_HIDDEN_LANGUAGES = frozenset({"h"})
 
 
 def list_voices() -> list[str]:
@@ -47,7 +50,7 @@ def list_voices() -> list[str]:
     path = models_dir() / VOICES_FILE
     try:
         with np.load(path) as archive:
-            return sorted(archive.files)
+            return sorted(v for v in archive.files if v[:1] not in _HIDDEN_LANGUAGES)
     except (OSError, ValueError):
         return []
 

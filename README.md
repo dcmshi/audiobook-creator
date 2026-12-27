@@ -55,8 +55,8 @@ watch each stage's progress live. When it finishes, play or download the result
 in the browser, or open a chapter's processed text, fix what the narration got
 wrong, and re-synthesize — only the chapters you changed are rebuilt.
 
-The voice picker lists every voice in the installed Kokoro voices file (54 in
-v1.0, grouped by language and gender) with a preview that plays a short sample;
+The voice picker lists the voices in the installed Kokoro voices file (50 of
+v1.0's 54 — the Hindi ones are left out — grouped by language and gender) with a preview that plays a short sample;
 podcast mode gets one picker per host. British voices are phonemized as British
 English. The other languages' voices will read English text with an accent —
 the pipeline itself is English-only.

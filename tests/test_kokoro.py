@@ -63,3 +63,19 @@ def test_british_voices_are_phonemized_as_british():
     assert fake.lang == "en-gb"
     backend.synthesize("hello", "af_heart")
     assert fake.lang == "en-us"
+
+
+def test_hindi_voices_are_not_offered(tmp_path, monkeypatch):
+    from audiobook_creator.synthesize import kokoro
+
+    np.savez(
+        tmp_path / "voices.npz",
+        af_heart=np.zeros(1),
+        hf_alpha=np.zeros(1),
+        hm_omega=np.zeros(1),
+        jf_alpha=np.zeros(1),
+        ff_siwis=np.zeros(1),
+    )
+    (tmp_path / "voices.npz").rename(tmp_path / kokoro.VOICES_FILE)
+    monkeypatch.setenv("ABC_MODELS_DIR", str(tmp_path))
+    assert kokoro.list_voices() == ["af_heart", "ff_siwis", "jf_alpha"]

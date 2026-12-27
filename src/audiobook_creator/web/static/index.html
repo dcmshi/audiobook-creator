@@ -158,6 +158,9 @@
   .pk-list ul { list-style: none; margin: 0; padding: 0 .4rem; }
   .pk-ghead { position: sticky; top: 0; z-index: 1; background: var(--well); color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; padding: .65rem .8rem .3rem; display: flex; justify-content: space-between; gap: 1rem; }
   .pk-gcount { font-weight: 400; color: var(--faint); }
+  .pk-gname { display: flex; align-items: center; gap: .5rem; min-width: 0; flex-wrap: wrap; }
+  .pk-engine { font-size: .64rem; letter-spacing: .05em; }
+  .pk-eng { flex: none; display: flex; align-items: center; }
   .pk-row { display: flex; gap: .3rem; align-items: stretch; border-radius: 6px; }
   .pk-row:hover, .pk-row:focus-within { background: var(--raised); }
   .pk-row.on { background: #2a251c; }
@@ -679,6 +682,14 @@ function accentOf(v) {
   return lang ? "English with " + (/^[aeiou]/i.test(lang) ? "an " : "a ") + lang + " accent" : "English with an accent";
 }
 
+// Which engine the listed voices belong to, as a tag: "Kokoro · free" or "OpenRouter · paid".
+function engineTag() {
+  const t = (OPT.tts || []).find((x) => x.id === getTts()) || { id: getTts() };
+  const name = String(t.label || cap(t.id || "")).replace(/\s*\(.*\)$/, "").replace(/\s+voices$/i, "");
+  const paid = t.paid === true;
+  return el("span", { class: "tag pk-engine " + (paid ? "paid" : "local"), title: t.note || "" }, name + (paid ? " · paid" : " · free"));
+}
+
 function groupedVoices() {
   // Groups keep the order the server sent them in (English first, then accents); only gathered here.
   const groups = new Map();
@@ -732,10 +743,10 @@ async function preview(btn, id) {
 
 function makePicker(key, label) {
   const p = { key, value: "", rows: [] };
-  const nameEl = el("span", { class: "pk-name" }), metaEl = el("span", { class: "pk-meta" });
+  const nameEl = el("span", { class: "pk-name" }), metaEl = el("span", { class: "pk-meta" }), engineEl = el("span", { class: "pk-eng" });
   const headPlay = playButton(() => p.value, () => voiceName(p.value));
   const toggle = el("button", { type: "button", class: "pk-toggle", id: key, "aria-expanded": "false", "aria-controls": key + "-panel", "aria-labelledby": key + "-label " + key },
-    el("span", { class: "pk-text" }, nameEl, metaEl), el("span", { class: "pk-change", "aria-hidden": "true" }, "Change"), icon("chev"));
+    el("span", { class: "pk-text" }, nameEl, metaEl), engineEl, el("span", { class: "pk-change", "aria-hidden": "true" }, "Change"), icon("chev"));
   const filter = el("input", { type: "search", placeholder: "Filter by name, language, accent…", "aria-label": "Filter the " + label.toLowerCase() + " list", autocomplete: "off", spellcheck: false });
   const count = el("span", { class: "pk-count" });
   const list = el("div", { class: "pk-list", role: "group", "aria-label": label + " choices" });
@@ -752,6 +763,7 @@ function makePicker(key, label) {
     const v = voiceById(p.value);
     nameEl.textContent = v ? v.name || v.id : p.value || "Choose a voice";
     metaEl.textContent = v ? voiceGroup(v) : "";
+    engineEl.replaceChildren(engineTag());
     headPlay.dataset.name = voiceName(p.value); setPlay(headPlay, headPlay.dataset.state);
     for (const r of p.rows) {
       const on = r.v.id === p.value;
@@ -774,7 +786,7 @@ function makePicker(key, label) {
     list.replaceChildren(); p.rows = [];
     for (const [name, members] of groupedVoices()) {
       const ul = el("ul", null);
-      const sec = el("div", { class: "pk-group" }, el("div", { class: "pk-ghead" }, name, el("span", { class: "pk-gcount" }, String(members.length))), ul);
+      const sec = el("div", { class: "pk-group" }, el("div", { class: "pk-ghead" }, el("span", { class: "pk-gname" }, name, engineTag()), el("span", { class: "pk-gcount" }, String(members.length))), ul);
       for (const v of members) {
         const sel = el("button", { type: "button", class: "pk-sel", "aria-pressed": "false", title: v.id }, el("span", { class: "pk-vname" }, v.name || v.id));
         // Short ids (af_heart) are worth reading; a long provider path is noise, and stays in the tooltip.
